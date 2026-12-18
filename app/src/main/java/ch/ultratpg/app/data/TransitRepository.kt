@@ -228,6 +228,7 @@ class TransitRepository(
                 .connections.mapNotNull { it.toConnection() }
                 .let(::shortestFirst)
                 .let(::shortWalkFirst)
+                .let(::noUselessChanges)
         }
     }
 
@@ -362,6 +363,22 @@ const val MAX_WALK_TO_STOP_MIN = 9
  */
 internal fun shortWalkFirst(list: List<Connection>, maxMin: Int = MAX_WALK_TO_STOP_MIN): List<Connection> =
     list.filter { it.walkBeforeMin <= maxMin }.ifEmpty { list }
+
+/** Un changement de bus doit faire arriver au moins autant de minutes plus tôt. */
+const val MIN_GAIN_PER_CHANGE_MIN = 5
+
+/**
+ * Sans les changements inutiles : un trajet avec plus de changements n'est gardé
+ * que s'il fait arriver au moins [minGainMin] min plus tôt que TOUS les trajets
+ * qui ont moins de changements.
+ */
+internal fun noUselessChanges(list: List<Connection>, minGainMin: Int = MIN_GAIN_PER_CHANGE_MIN): List<Connection> =
+    list.filter { c ->
+        list.none { o ->
+            o.rides.isNotEmpty() && o.rides.size < c.rides.size &&
+                o.arrival.epochSecond - c.arrival.epochSecond < minGainMin * 60L
+        }
+    }
 
 /** Le trajet le plus court d'abord ; à durée égale, celui qui part le plus tôt. */
 internal fun shortestFirst(list: List<Connection>): List<Connection> =

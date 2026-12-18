@@ -106,6 +106,22 @@ class DynamicWidgetTest {
         org.junit.Assert.assertEquals(2, ch.ultratpg.app.data.shortWalkFirst(listOf(c(10), c(15))).size)
     }
 
+    @Test fun changeMustSaveFiveMinutes() {
+        val t0 = java.time.Instant.parse("2026-12-18T17:00:00Z")
+        fun ride(n: String) = ch.ultratpg.app.data.Leg.Ride(
+            ch.ultratpg.app.data.Line(n, ch.ultratpg.app.data.Mode.BUS), "X", "A", "1", t0, t0, "B", t0, 0, null, null, null, 3,
+        )
+        fun c(arrMin: Long, vararg lines: String) =
+            ch.ultratpg.app.data.Connection(t0, t0.plusSeconds(arrMin * 60), lines.map { ride(it) })
+        val direct = c(30, "22")
+        val change3 = c(27, "18", "10")   // 3 min de gagnées : inutile
+        val change8 = c(22, "15", "14")   // 8 min de gagnées : on garde
+        val kept = ch.ultratpg.app.data.noUselessChanges(listOf(direct, change3, change8))
+        org.junit.Assert.assertEquals(listOf(direct, change8), kept)
+        // Pas de trajet direct : les changements restent.
+        org.junit.Assert.assertEquals(2, ch.ultratpg.app.data.noUselessChanges(listOf(change3, change8)).size)
+    }
+
     @Test fun connectionsShortestFirst() {
         val t0 = java.time.Instant.parse("2026-12-18T07:00:00Z")
         fun c(depMin: Long, durMin: Long) = ch.ultratpg.app.data.Connection(
