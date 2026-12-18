@@ -122,7 +122,7 @@ class PlanViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = s.copy(loading = true, error = null)
         viewModelScope.launch {
             try {
-                val res = AppGraph.repository.connections(from.query, to.query, s.time, s.isArrival, limit = 6, force = force)
+                val res = AppGraph.repository.connections(from.query, to.query, s.time, s.isArrival, limit = 8, force = force)
                 _state.value = _state.value.copy(loading = false, results = res)
             } catch (e: Exception) {
                 _state.value = _state.value.copy(loading = false, error = friendlyError(e))

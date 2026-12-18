@@ -90,6 +90,22 @@ class DynamicWidgetTest {
         assertEquals(at(0, 0).plusDays(1), c.nextSwitch(at(17, 0)))   // retour au matin à minuit
     }
 
+    @Test fun farStopsRemovedUnlessOnlyWay() {
+        val t0 = java.time.Instant.parse("2026-12-18T17:00:00Z")
+        val line = ch.ultratpg.app.data.Line("22", ch.ultratpg.app.data.Mode.BUS)
+        fun c(walk: Int) = ch.ultratpg.app.data.Connection(
+            t0, t0.plusSeconds(1500),
+            listOf(
+                ch.ultratpg.app.data.Leg.Walk(walk, "Les Ouches"),
+                ch.ultratpg.app.data.Leg.Ride(line, "Nations", "Les Ouches", "1", t0, t0, "Nations", t0.plusSeconds(1200), 0, "A", null, null, 5),
+            ),
+        )
+        val shortWalk = ch.ultratpg.app.data.shortWalkFirst(listOf(c(10), c(4), c(9), c(12)))
+        org.junit.Assert.assertEquals(listOf(4, 9), shortWalk.map { it.walkBeforeMin })
+        // Que des arrêts loin : c'est le seul moyen, on garde tout.
+        org.junit.Assert.assertEquals(2, ch.ultratpg.app.data.shortWalkFirst(listOf(c(10), c(15))).size)
+    }
+
     @Test fun connectionsShortestFirst() {
         val t0 = java.time.Instant.parse("2026-12-18T07:00:00Z")
         fun c(depMin: Long, durMin: Long) = ch.ultratpg.app.data.Connection(

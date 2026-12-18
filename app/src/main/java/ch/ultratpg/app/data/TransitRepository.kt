@@ -227,6 +227,7 @@ class TransitRepository(
             api.connections(from, to, limit, date, time, if (isArrival) 1 else 0)
                 .connections.mapNotNull { it.toConnection() }
                 .let(::shortestFirst)
+                .let(::shortWalkFirst)
         }
     }
 
@@ -351,6 +352,16 @@ class TransitRepository(
         fun coord(lat: Double, lon: Double): String = "%.6f,%.6f".format(Locale.ROOT, lat, lon)
     }
 }
+
+/** Marche maximale jusqu'au premier arrêt (minutes). */
+const val MAX_WALK_TO_STOP_MIN = 9
+
+/**
+ * Sans les trajets qui demandent plus de [maxMin] min de marche pour rejoindre le
+ * premier arrêt… sauf si c'est le seul moyen : alors on les garde tous.
+ */
+internal fun shortWalkFirst(list: List<Connection>, maxMin: Int = MAX_WALK_TO_STOP_MIN): List<Connection> =
+    list.filter { it.walkBeforeMin <= maxMin }.ifEmpty { list }
 
 /** Le trajet le plus court d'abord ; à durée égale, celui qui part le plus tôt. */
 internal fun shortestFirst(list: List<Connection>): List<Connection> =
