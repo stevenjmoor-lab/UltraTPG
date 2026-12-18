@@ -15,6 +15,8 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        // Seulement les architectures des vrais téléphones (+ x86_64 pour l'émulateur) : APK bien plus léger.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
     buildTypes {
@@ -59,4 +61,11 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.maplibre)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    testImplementation(libs.junit)
+}
+
+tasks.withType<Test>().configureEach {
+    // Les tests qui appellent la vraie API ne tournent qu'avec : ./gradlew test -Plive
+    systemProperty("live", project.hasProperty("live").toString())
+    testLogging { events("passed", "skipped", "failed"); showStandardStreams = true }
 }
