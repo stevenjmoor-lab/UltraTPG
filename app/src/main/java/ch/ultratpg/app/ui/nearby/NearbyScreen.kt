@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -128,7 +129,7 @@ class NearbyViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun load(force: Boolean) {
         try {
-            val here = LocationHelper.current(getApplication()) ?: run {
+            val here = LocationHelper.current(getApplication(), maxAgeMs = 30_000) ?: run {
                 _state.value = _state.value.copy(loading = false, refreshing = false, error = "Position indisponible. Le GPS est-il activé ?")
                 return
             }
@@ -162,6 +163,7 @@ fun NearbyScreen(
     onOpenTimetable: (TimetableDest) -> Unit,
     onGoToPlace: (Place) -> Unit,
     onOpenPlaces: () -> Unit,
+    onOpenMap: () -> Unit = {},
 ) {
     val vm: NearbyViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
@@ -239,6 +241,13 @@ fun NearbyScreen(
                         }
                     }
                 }
+            }
+
+            // Petite carte : où sont les arrêts autour de toi.
+            if (state.hasPermission && state.stations.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                NearbyMap(state.stations.map { it.station }, onOpenStation, onOpenMap)
+                Spacer(Modifier.height(4.dp))
             }
 
             when {

@@ -39,6 +39,8 @@ fun MapLibreView(
     modifier: Modifier,
     center: LatLng,
     zoom: Double,
+    /** true = rendu dans une TextureView (permet les coins arrondis / le découpage). */
+    textureMode: Boolean = false,
     onReady: (MapLibreMap) -> Unit,
 ) {
     if (!LocalMapsEnabled.current) {
@@ -48,7 +50,10 @@ fun MapLibreView(
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val mapView = remember {
-        MapView(context).apply {
+        val view = if (textureMode) {
+            MapView(context, org.maplibre.android.maps.MapLibreMapOptions.createFromAttributes(context).textureMode(true))
+        } else MapView(context)
+        view.apply {
             onCreate(null)
             getMapAsync { map ->
                 map.cameraPosition = CameraPosition.Builder().target(center).zoom(zoom).build()

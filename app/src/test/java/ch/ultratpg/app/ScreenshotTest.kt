@@ -314,4 +314,15 @@ class ScreenshotTest {
             File(outDir, "13-widget-autour-de-moi.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
+
+    @Test fun home() {
+        org.robolectric.Shadows.shadowOf(rule.activity.application).grantPermissions(
+            android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+        ch.ultratpg.app.location.LocationHelper.remember(ch.ultratpg.app.location.LatLon(46.1983, 6.1423))
+        runBlocking { AppGraph.store.savePlace(Place(id = "home", name = "Maison", emoji = "🏠", lat = 46.2232, lon = 6.1197)) }
+        show { ch.ultratpg.app.ui.nearby.NearbyScreen({ _, _ -> }, {}, {}, {}, {}) }
+        waitFor(30_000) { has("Plainpalais") && has("Carte") }
+        save("0-accueil")
+    }
 }
