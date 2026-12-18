@@ -346,7 +346,7 @@ fun MapScreen(
                                 Spacer(Modifier.width(6.dp))
                                 Text("Y aller")
                             }
-                            Button(onClick = { onOpenStation(s.id, s.name) }, modifier = Modifier.weight(1f)) { Text("Tous les départs") }
+                            Button(onClick = { onOpenStation(s.id, s.name) }, modifier = Modifier.weight(1f)) { Text("Départs", maxLines = 1) }
                         }
                     }
                 }
