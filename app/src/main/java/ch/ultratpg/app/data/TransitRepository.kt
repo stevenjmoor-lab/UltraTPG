@@ -92,7 +92,7 @@ class TransitRepository(
         val c = coordinate ?: return null
         val lat = c.x ?: return null
         val lon = c.y ?: return null
-        return Station(id = if (isAddress) "" else (id ?: ""), name = frenchName(n), lat = lat, lon = lon, isAddress = isAddress)
+        return Station(id = if (isAddress) "" else (id ?: ""), name = if (isAddress) frenchName(n) else tidyStopName(frenchName(n)), lat = lat, lon = lon, isAddress = isAddress)
     }
 
     /** L'API renvoie parfois les noms en allemand ("Genf, Rue de Lausanne 107"). */
@@ -144,7 +144,7 @@ class TransitRepository(
         }
 
     private fun StationboardResponse.toDepartures(stationId: String): List<Departure> {
-        val stationName = station?.name ?: ""
+        val stationName = tidyStopName(station?.name ?: "")
         return stationboard.mapNotNull { it.toDeparture(stationId, stationName) }.sortedBy { it.expected }
     }
 
@@ -186,7 +186,7 @@ class TransitRepository(
                 if (from >= end) return@repeat
                 val dt = DATETIME.format(from.atZone(zone))
                 val res = api.stationboard(stationId, limit = 400, showCancelled = 0, datetime = dt)
-                val name = res.station?.name ?: ""
+                val name = tidyStopName(res.station?.name ?: "")
                 val all = res.stationboard.mapNotNull { it.toDeparture(stationId, name) }
                 if (all.isEmpty()) return@run out.sortedBy { it.scheduled }
                 all.filter { it.line.label == line && it.scheduled < end }
@@ -237,7 +237,7 @@ class TransitRepository(
     private fun LocationDto.toStation(): Station? {
         val id = id ?: return null
         val name = name ?: return null
-        return Station(id, name, coordinate?.x, coordinate?.y, distance?.toInt())
+        return Station(id, tidyStopName(name), coordinate?.x, coordinate?.y, distance?.toInt())
     }
 
     private fun JourneyDto.line(): Line {
@@ -268,7 +268,7 @@ class TransitRepository(
             tripId = trip?.id,
             tripDate = trip?.date,
             stationId = s.station?.id ?: stationId,
-            stationName = s.station?.name ?: stationName,
+            stationName = s.station?.name?.let(::tidyStopName) ?: stationName,
         )
     }
 
@@ -286,7 +286,7 @@ class TransitRepository(
             ?: arrE?.let { e -> arrS?.let { ((e.epochSecond - it.epochSecond) / 60).toInt() } }
         return TripStop(
             stationId = station?.id,
-            name = station?.name ?: "?",
+            name = station?.name?.let(::tidyStopName) ?: "?",
             lat = station?.coordinate?.x,
             lon = station?.coordinate?.y,
             arrivalScheduled = arrS,
@@ -304,7 +304,7 @@ class TransitRepository(
             if (j == null) {
                 val minutes = ((sec.walk?.duration ?: 0) + 59) / 60
                 // Une "marche" de 0 min entre deux quais n'apporte rien.
-                if (minutes <= 0) null else Leg.Walk(minutes, sec.arrival?.station?.name?.let(::cleanName))
+                if (minutes <= 0) null else Leg.Walk(minutes, sec.arrival?.station?.name?.let(::cleanName)?.let(::tidyStopName))
             } else {
                 val dep = sec.departure ?: return@mapNotNull null
                 val arr = sec.arrival ?: return@mapNotNull null
@@ -318,11 +318,11 @@ class TransitRepository(
                 Leg.Ride(
                     line = j.line(),
                     destination = j.to ?: "",
-                    fromName = dep.station?.name ?: "",
+                    fromName = tidyStopName(dep.station?.name ?: ""),
                     fromStationId = dep.station?.id,
                     departure = depE ?: depS.plusSeconds((dep.delay ?: 0) * 60L),
                     departureScheduled = depS,
-                    toName = arr.station?.name ?: "",
+                    toName = tidyStopName(arr.station?.name ?: ""),
                     arrival = arrE ?: arrS.plusSeconds((arr.delay ?: 0) * 60L),
                     delayMin = delay,
                     platform = dep.prognosis?.platform ?: dep.platform?.takeIf { it.isNotBlank() },

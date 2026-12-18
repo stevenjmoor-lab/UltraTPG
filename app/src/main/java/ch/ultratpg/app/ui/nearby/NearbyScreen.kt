@@ -245,7 +245,7 @@ fun NearbyScreen(
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Search, null)
                     Spacer(Modifier.width(12.dp))
-                    Text("Où vas-tu ? Adresse, lieu, arrêt…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Où vas-tu ?", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 

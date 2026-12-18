@@ -106,7 +106,10 @@ class UserStore(private val context: Context) {
         this[key]?.let { runCatching { json.decodeFromString<T>(it) }.getOrNull() } ?: default
 
     val favorites: Flow<List<FavoriteStation>> =
-        context.dataStore.data.map { it.read(FAVORITES, emptyList()) }
+        context.dataStore.data.map { p ->
+            // Favoris enregistrés avant le nettoyage des noms : on les affiche propres aussi.
+            p.read<List<FavoriteStation>>(FAVORITES, emptyList()).map { it.copy(name = ch.ultratpg.app.data.tidyStopName(it.name)) }
+        }
     val places: Flow<List<Place>> =
         context.dataStore.data.map { it.read(PLACES, emptyList()) }
     val smartTrips: Flow<List<SmartTrip>> =

@@ -29,7 +29,7 @@ class StopIndex(private val context: Context) {
                 val a = e as JsonArray
                 Station(
                     id = a[0].jsonPrimitive.content,
-                    name = a[1].jsonPrimitive.content,
+                    name = tidyStopName(a[1].jsonPrimitive.content),
                     lat = a[2].jsonPrimitive.double,
                     lon = a[3].jsonPrimitive.double,
                 )

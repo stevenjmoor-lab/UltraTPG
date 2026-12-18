@@ -120,3 +120,19 @@ data class Connection(
     /** Minutes de marche avant de monter dans le premier véhicule. */
     val walkBeforeMin: Int get() = (legs.firstOrNull() as? Leg.Walk)?.minutes ?: 0
 }
+
+/**
+ * « Bernex, Bernex-Mairie » → « Bernex, Mairie » : l'API répète souvent la commune
+ * devant le nom de l'arrêt. On garde « Chavannes-des-Bois, Chavannes-des-Bois » tel quel.
+ */
+fun tidyStopName(name: String): String {
+    val comma = name.indexOf(", ")
+    if (comma <= 0) return name
+    val city = name.substring(0, comma)
+    val rest = name.substring(comma + 2)
+    if (rest.length <= city.length + 1 || !rest.startsWith(city, ignoreCase = true)) return name
+    val sep = rest[city.length]
+    if (sep != '-' && sep != ' ') return name
+    val tail = rest.substring(city.length + 1).trimStart('-', ' ')
+    return if (tail.isEmpty()) name else "$city, $tail"
+}
