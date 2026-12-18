@@ -96,17 +96,29 @@ def main():
             for code, q in qs.items():
                 s = 0.0
                 for line, n in ds:
+                    # Une ligne ne départage les quais que si elle ne part pas de tous :
+                    # aux arrêts face à face, la même ligne part des deux côtés (un par sens).
+                    on = [c for c in qs if line in lines_of.get(c, set())]
+                    pair = len(qs) == 2
                     known = lines_of.get(code)
-                    if known and line in stop_lines:
+                    if pair:
+                        if line in stop_lines and 0 < len(on) < len(qs):
+                            s += 3 if code in on else -3
+                    elif known and line in stop_lines:
                         s += 3 if line in known else -3
                     hx, hy = xy(n, center)
                     hl = math.hypot(hx, hy) or 1
                     vx, vy = xy(q, center)
                     side = (hx * vy - hy * vx) / hl  # < 0 : à droite du sens de marche
-                    s += clamp(-side / 8)
                     dq = math.hypot(*xy(q, n))
                     dmean = sum(math.hypot(*xy(o, n)) for o in qs.values()) / len(qs)
-                    s += clamp((dmean - dq) / 40)
+                    if pair:
+                        # Deux quais face à face : on roule à droite, c'est le critère principal ;
+                        # un peu de poids pour le côté de l'arrêt suivant (quais décalés le long de la rue).
+                        s += 2 * clamp(-side / 6) + 0.3 * clamp((dmean - dq) / 40)
+                    else:
+                        # Pôles (3 quais ou plus) : réglage d'origine, vérifié sur le terrain.
+                        s += clamp(-side / 8) + clamp((dmean - dq) / 40)
                 scores.append((s / len(ds), plat, code))
         scores.sort(reverse=True)
         letters = defaultdict(list)
