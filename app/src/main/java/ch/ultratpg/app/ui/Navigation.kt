@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +41,9 @@ import kotlinx.serialization.Serializable
 // ---- Destinations (navigation typée) ---------------------------------------
 @Serializable object NearbyDest
 @Serializable object MapDest
+/** Onglet Ticket : billets par SMS au 788. */
+@Serializable data object TicketDest
+
 @Serializable data class PlanDest(
     val fromId: String? = null,
     val fromName: String? = null,
@@ -75,6 +79,7 @@ private val tabs = listOf(
     Tab("Carte", Icons.Filled.Map, MapDest),
     Tab("Itinéraire", Icons.Filled.Directions, PlanDest()),
     Tab("Favoris", Icons.Filled.Star, FavoritesDest),
+    Tab("Ticket", Icons.Filled.ConfirmationNumber, TicketDest),
 )
 
 @Composable
@@ -130,7 +135,8 @@ fun UltraTpgNavHost(
                             selected = selected,
                             onClick = { selectTab(tab.route) },
                             icon = { Icon(tab.icon, null) },
-                            label = { Text(tab.label) },
+                            // 5 onglets : une seule ligne, même avec une grande police.
+                            label = { Text(tab.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                         )
                     }
                 }
@@ -149,6 +155,7 @@ fun UltraTpgNavHost(
                     onPlanTo = { t -> planTo(PlanDest(fromHere = true, toName = t.name, toLat = t.lat, toLon = t.lon)) },
                 )
             }
+            composable<TicketDest> { ch.ultratpg.app.ui.ticket.TicketScreen() }
             composable<MapDest> {
                 MapScreen(onOpenStation = { id, name -> nav.navigate(BoardDest(id, name)) })
             }

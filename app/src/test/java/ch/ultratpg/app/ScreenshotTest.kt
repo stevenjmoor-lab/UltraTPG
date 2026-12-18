@@ -397,4 +397,19 @@ class ScreenshotTest {
         waitFor(2_000) { true }
         save("icone-app")
     }
+
+    @Test fun ticket() {
+        show { ch.ultratpg.app.ui.ticket.TicketScreen() }
+        waitFor(5_000) { has("Carte journalière") }
+        save("14-ticket")
+        // Toucher un billet demande confirmation, puis ouvre les SMS : jamais d'envoi direct.
+        rule.onAllNodes(hasText("Plein tarif")).onFirst().performClick()
+        waitFor(2_000) { has("Ouvrir les SMS") }
+        save("14b-ticket-confirmation")
+        rule.onAllNodes(hasText("Ouvrir les SMS")).onFirst().performClick()
+        val sent = org.robolectric.Shadows.shadowOf(rule.activity.application).nextStartedActivity
+        org.junit.Assert.assertEquals(android.content.Intent.ACTION_SENDTO, sent.action)
+        org.junit.Assert.assertEquals("smsto:788", sent.dataString)
+        org.junit.Assert.assertEquals("tpg1", sent.getStringExtra("sms_body"))
+    }
 }
