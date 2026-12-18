@@ -148,4 +148,29 @@ class DynamicWidgetTest {
         org.junit.Assert.assertEquals("Genève, Genèvrier", t("Genève, Genèvrier"))
         org.junit.Assert.assertEquals("Cornavin", t("Cornavin"))
     }
+
+    @Test fun alightAlertOneStopBefore() {
+        val t0 = java.time.Instant.parse("2026-12-18T20:00:00Z")
+        // 5 arrêts, 2 min entre chaque, 30 s d'arrêt.
+        val stops = (0..4).map { i ->
+            val arr = t0.plusSeconds(i * 120L)
+            ch.ultratpg.app.data.TripStop("s$i", "Genève, Arrêt $i", 46.2 + i * 0.002, 6.14, arr, null, arr.plusSeconds(30), null, 0, "A")
+        }
+        fun at(sec: Long) = ch.ultratpg.app.journey.JourneyLogic.status(stops, 1, 4, t0.plusSeconds(sec))
+        // Avant que le bus arrive à mon arrêt (n° 1) : j'attends.
+        org.junit.Assert.assertTrue(at(60) is ch.ultratpg.app.journey.RideStatus.Waiting)
+        // Entre l'arrêt 1 et 2 : 3 arrêts restants, pas d'alerte.
+        val mid = at(200) as ch.ultratpg.app.journey.RideStatus.OnBoard
+        org.junit.Assert.assertEquals(3, mid.stopsLeft)
+        org.junit.Assert.assertFalse(mid.alert)
+        // Parti de l'arrêt 3 : le prochain, c'est le mien → alerte.
+        val soon = at(400) as ch.ultratpg.app.journey.RideStatus.OnBoard
+        org.junit.Assert.assertEquals(1, soon.stopsLeft)
+        org.junit.Assert.assertTrue(soon.alert)
+        // Arrivé.
+        org.junit.Assert.assertEquals(ch.ultratpg.app.journey.RideStatus.Arrived, at(490))
+        // GPS à côté de l'arrêt de descente : alerte même si l'horaire dit 3 arrêts.
+        val near = ch.ultratpg.app.journey.JourneyLogic.status(stops, 1, 4, t0.plusSeconds(200), ch.ultratpg.app.location.LatLon(46.208, 6.14))
+        org.junit.Assert.assertTrue((near as ch.ultratpg.app.journey.RideStatus.OnBoard).alert)
+    }
 }

@@ -336,6 +336,7 @@ class TransitRepository(
                     tripId = j.trip?.id,
                     tripDate = j.trip?.date,
                     stopCount = (j.passList.size - 1).coerceAtLeast(1),
+                    toStationId = arr.station?.id,
                 )
             }
         }

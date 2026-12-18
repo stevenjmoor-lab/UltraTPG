@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SwapVert
@@ -312,9 +314,33 @@ fun ConnectionCard(
             }
             AnimatedVisibility(expanded) {
                 Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    JourneyButton(c)
                     c.legs.forEachIndexed { i, leg -> LegDetail(leg, c.legs.getOrNull(i - 1), c.legs.getOrNull(i + 1), onOpenTrip) }
                 }
             }
+        }
+    }
+}
+
+/** « Démarrer ce trajet » : notification en direct + alerte avant chaque arrêt où descendre. */
+@Composable
+private fun JourneyButton(c: Connection) {
+    val journey = remember(c) { ch.ultratpg.app.journey.Journey.from(c) } ?: return
+    val active by ch.ultratpg.app.journey.JourneyStore.active.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val start = ch.ultratpg.app.journey.rememberJourneyStarter()
+    val running = active?.rides?.firstOrNull()?.tripId == journey.rides.first().tripId
+    if (running) {
+        androidx.compose.material3.OutlinedButton(onClick = { ch.ultratpg.app.journey.JourneyService.stop(context) }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Filled.NotificationsOff, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Arrêter le suivi")
+        }
+    } else {
+        androidx.compose.material3.Button(onClick = { start(journey) }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Filled.NotificationsActive, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Démarrer ce trajet")
         }
     }
 }

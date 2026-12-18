@@ -8,6 +8,11 @@
     <!-- Pour les trajets intelligents : vérifier où tu es au début de la plage horaire -->
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Trajet en cours : notification fixe + alerte de descente -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:name=".UltraTpgApp"
@@ -27,6 +32,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".journey.JourneyService"
+            android:exported="false"
+            android:foregroundServiceType="location|dataSync" />
 
         <receiver
             android:name=".smart.SmartTripActionReceiver"

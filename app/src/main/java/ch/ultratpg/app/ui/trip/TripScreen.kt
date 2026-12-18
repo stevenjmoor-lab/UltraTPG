@@ -20,6 +20,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
@@ -120,6 +123,29 @@ fun TripScreen(dest: TripDest, onBack: () -> Unit, onOpenStation: (String, Strin
     val trip = state.trip
     val estimate = remember(trip, now) { trip?.let { TripEstimator.estimate(it.stops, now) } }
     val line = trip?.line ?: Line(dest.line, Mode.BUS)
+    val context = LocalContext.current
+    val active by ch.ultratpg.app.journey.JourneyStore.active.collectAsStateWithLifecycle()
+    val following = active?.rides?.any { it.tripId == dest.tripId } == true
+    val startJourney = ch.ultratpg.app.journey.rememberJourneyStarter()
+    var choosingStop by remember { mutableStateOf(false) }
+
+    if (choosingStop && trip != null) {
+        AlightDialog(trip, estimate, dest.highlightStationId, onDismiss = { choosingStop = false }) { board, alight ->
+            choosingStop = false
+            startJourney(
+                ch.ultratpg.app.journey.Journey(
+                    listOf(
+                        ch.ultratpg.app.journey.JourneyRide(
+                            tripId = dest.tripId, tripDate = dest.date, line = trip.line.label, destination = trip.destination,
+                            fromStationId = board?.stationId, fromName = board?.name,
+                            toStationId = alight.stationId, toName = alight.name, platform = board?.platform,
+                            arrivalEpoch = (alight.arrival ?: java.time.Instant.now().plusSeconds(3600)).epochSecond,
+                        ),
+                    ),
+                ),
+            )
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -132,7 +158,17 @@ fun TripScreen(dest: TripDest, onBack: () -> Unit, onOpenStation: (String, Strin
                     }
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
-                actions = { IconButton(onClick = { vm.refresh() }) { Icon(Icons.Filled.Refresh, "Actualiser") } },
+                actions = {
+                    // 🔔 Alerte de descente : choisir son arrêt, ou arrêter le suivi.
+                    IconButton(onClick = { if (following) ch.ultratpg.app.journey.JourneyService.stop(context) else choosingStop = true }, enabled = trip != null) {
+                        Icon(
+                            if (following) Icons.Filled.NotificationsActive else Icons.Filled.NotificationsNone,
+                            if (following) "Arrêter l'alerte" else "Me prévenir avant mon arrêt",
+                            tint = if (following) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current,
+                        )
+                    }
+                    IconButton(onClick = { vm.refresh() }) { Icon(Icons.Filled.Refresh, "Actualiser") }
+                },
             )
         },
     ) { padding ->
@@ -148,6 +184,47 @@ fun TripScreen(dest: TripDest, onBack: () -> Unit, onOpenStation: (String, Strin
             }
         }
     }
+}
+
+/** « Où descends-tu ? » : les arrêts encore à venir sur cette course. */
+@Composable
+private fun AlightDialog(
+    trip: TripDetail,
+    est: VehicleEstimate?,
+    boardId: String?,
+    onDismiss: () -> Unit,
+    onPick: (board: TripStop?, alight: TripStop) -> Unit,
+) {
+    val busAt = when (est?.state) {
+        VehicleEstimate.State.RUNNING -> est.lastStopIndex
+        VehicleEstimate.State.FINISHED -> trip.stops.lastIndex
+        else -> -1
+    }
+    // Si je suis à un arrêt que le bus n'a pas encore atteint, j'y monte ; sinon je suis déjà dedans.
+    val boardIdx = trip.stops.indexOfFirst { it.stationId != null && it.stationId == boardId }.takeIf { it > busAt }
+    val from = (boardIdx ?: busAt) + 1
+    val choices = trip.stops.withIndex().drop(from.coerceAtLeast(1))
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Où descends-tu ?") },
+        text = {
+            if (choices.isEmpty()) Text("Plus d'arrêt à venir sur cette course.")
+            else androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                items(choices.size) { k ->
+                    val (_, stop) = choices[k]
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onPick(boardIdx?.let { trip.stops[it] }, stop) }.padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stop.arrival?.let { TimeUtils.hhmm(it) } ?: "", Modifier.width(56.dp), fontWeight = FontWeight.SemiBold)
+                        Text(stop.name, maxLines = 1)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Annuler") } },
+    )
 }
 
 /** Seule info gardée sous la carte : une course supprimée (la position se voit sur la carte). */

@@ -87,6 +87,8 @@ fun UltraTpgNavHost(
     onTabHandled: () -> Unit,
     requestedStation: Pair<String, String>? = null,
     onStationHandled: () -> Unit = {},
+    requestedTrip: TripDest? = null,
+    onTripHandled: () -> Unit = {},
 ) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
@@ -112,6 +114,14 @@ fun UltraTpgNavHost(
         requestedStation?.let { (id, name) ->
             nav.navigate(BoardDest(id, name)) { launchSingleTop = true }
             onStationHandled()
+        }
+    }
+
+    // Depuis la notification du trajet en cours : le suivi du bus.
+    LaunchedEffect(requestedTrip) {
+        requestedTrip?.let {
+            nav.navigate(it) { launchSingleTop = true }
+            onTripHandled()
         }
     }
 

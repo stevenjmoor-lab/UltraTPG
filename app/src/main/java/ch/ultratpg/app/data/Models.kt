@@ -119,6 +119,8 @@ sealed interface Leg {
         val tripId: String?,
         val tripDate: String?,
         val stopCount: Int,
+        /** Id de l'arrêt où l'on descend (pour l'alerte de descente). */
+        val toStationId: String? = null,
     ) : Leg
 }
 

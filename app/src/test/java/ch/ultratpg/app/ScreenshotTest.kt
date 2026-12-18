@@ -361,6 +361,37 @@ class ScreenshotTest {
         org.junit.Assert.assertTrue(planned!!.contains("Rue de Lausanne 107"))
     }
 
+    @Test fun journeyNotification() {
+        val app = rule.activity.application
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        // Un vrai bus qui part bientôt de Plainpalais ; on descend 3 arrêts plus loin.
+        val dep = runBlocking { repo.departures("8587387").first { it.tripId != null } }
+        val trip = runBlocking { repo.trip(dep.tripId!!, dep.tripDate) }!!
+        val board = trip.stops.indexOfFirst { it.stationId == "8587387" }
+        val alight = trip.stops[(board + 3).coerceAtMost(trip.stops.lastIndex)]
+        val j = ch.ultratpg.app.journey.Journey(listOf(ch.ultratpg.app.journey.JourneyRide(
+            dep.tripId!!, dep.tripDate, trip.line.label, trip.destination, "8587387", trip.stops[board].name,
+            alight.stationId, alight.name, trip.stops[board].platform, (alight.arrival ?: java.time.Instant.now()).epochSecond,
+        )))
+        ch.ultratpg.app.journey.JourneyService.createChannels(app)
+        ch.ultratpg.app.journey.JourneyStore.save(app, j)
+        val ctl = org.robolectric.Robolectric.buildService(ch.ultratpg.app.journey.JourneyService::class.java).create()
+        ctl.startCommand(0, 1)
+        val nm = org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+        var title: String? = null
+        val end = System.currentTimeMillis() + 20_000
+        while (System.currentTimeMillis() < end) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            title = nm.allNotifications.lastOrNull()?.extras?.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString()
+            if (title != null && title != "Trajet suivi") break
+            Thread.sleep(200)
+        }
+        println("Notification trajet : $title / " + nm.allNotifications.lastOrNull()?.extras?.getCharSequence(android.app.Notification.EXTRA_TEXT))
+        org.junit.Assert.assertTrue(title!!.contains(trip.line.label) || title.contains("Descends"))
+        ch.ultratpg.app.journey.JourneyService.stop(app)
+        ctl.destroy()
+    }
+
     @Test fun recentSearches() {
         runBlocking {
             AppGraph.store.clearRecentSearches()

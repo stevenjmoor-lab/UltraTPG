@@ -22,6 +22,7 @@ class UltraTpgApp : Application() {
         AppGraph.init(this)
         MapLibre.getInstance(this)
         SmartNotifications.createChannel(this)
+        ch.ultratpg.app.journey.JourneyService.createChannels(this)
         SmartTripScheduler.ensureScheduled(this)
         WidgetWorker.ensureScheduled(this)
         // Favoris ou trajets modifiés dans l'app → le widget suit tout de suite.

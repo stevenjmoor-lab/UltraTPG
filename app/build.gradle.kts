@@ -13,8 +13,8 @@ android {
         applicationId = "ch.ultratpg.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 32
-        versionName = "0.6.4"
+        versionCode = 33
+        versionName = "0.7.0"
         // Seulement les architectures des vrais téléphones (+ x86_64 pour l'émulateur) : APK bien plus léger.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
