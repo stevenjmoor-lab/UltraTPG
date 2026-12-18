@@ -1,5 +1,6 @@
 package ch.ultratpg.app
 
+import kotlinx.coroutines.flow.first
 import android.app.Application
 import android.graphics.Bitmap
 import android.os.Looper
@@ -108,9 +109,18 @@ class ScreenshotTest {
 
     private fun has(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
 
+    private fun topRootView(): android.view.View? = runCatching {
+        val cls = Class.forName("android.view.WindowManagerGlobal")
+        val wmg = cls.getMethod("getInstance").invoke(null)
+        val f = cls.getDeclaredField("mViews").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        (f.get(wmg) as List<android.view.View>).lastOrNull { it.isShown && it.width > 0 }
+    }.getOrNull()
+
     private fun save(name: String) {
         repeat(10) { rule.mainClock.advanceTimeBy(50); shadowOf(Looper.getMainLooper()).idle() }
-        val view = rule.activity.window.decorView
+        // La fenêtre du dessus : un dialogue plein écran s'il y en a un, sinon l'activité.
+        val view = topRootView() ?: rule.activity.window.decorView
         val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bmp))
         File(outDir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -138,7 +148,7 @@ class ScreenshotTest {
             Scaffold(topBar = { TopAppBar(title = { Text("Itinéraire") }) }) { p ->
                 LazyColumn(Modifier.padding(p).fillMaxSize()) {
                     item { Text("  Plainpalais → Grand-Saconnex", Modifier.padding(8.dp)) }
-                    items(conns) { ConnectionCard(it, Instant.now()) {} }
+                    items(conns.size) { i -> ConnectionCard(conns[i], Instant.now(), {}, fastest = i == 0) }
                 }
             }
         }
@@ -343,5 +353,22 @@ class ScreenshotTest {
         save("0b-accueil-adresse")
         rule.onAllNodes(hasText("Y aller")).onFirst().performClick()
         waitFor(2_000) { planned != null }
+    }
+
+    @Test fun recentSearches() {
+        runBlocking {
+            AppGraph.store.clearRecentSearches()
+            listOf("Genève, Rue de Lausanne 107", "Genève, Rue du Rhône 10", "Carouge, Place du Marché",
+                "Genève, Gare Cornavin", "Genève, Rue de Carouge 50", "Genève, Rue du Rhône 10").forEach {
+                AppGraph.store.addRecentSearch(ch.ultratpg.app.data.prefs.RecentSearch(it, 46.2, 6.14))
+            }
+            val names = AppGraph.store.recentSearches.first().map { it.name }
+            org.junit.Assert.assertEquals(5, names.size)
+            org.junit.Assert.assertEquals("Genève, Rue du Rhône 10", names.first())
+            org.junit.Assert.assertEquals(1, names.count { it == "Genève, Rue du Rhône 10" })
+        }
+        show { StationSearchDialog(title = "Adresse, lieu ou arrêt", addresses = true, onDismiss = {}, onPick = {}) }
+        waitFor(5_000) { has("Recherches récentes") && has("Gare Cornavin") }
+        save("0c-recherches-recentes")
     }
 }

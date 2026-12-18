@@ -226,6 +226,7 @@ class TransitRepository(
         return cached("c:$from>$to@$date $time/$isArrival", 30_000L, force) {
             api.connections(from, to, limit, date, time, if (isArrival) 1 else 0)
                 .connections.mapNotNull { it.toConnection() }
+                .let(::shortestFirst)
         }
     }
 
@@ -350,3 +351,7 @@ class TransitRepository(
         fun coord(lat: Double, lon: Double): String = "%.6f,%.6f".format(Locale.ROOT, lat, lon)
     }
 }
+
+/** Le trajet le plus court d'abord ; à durée égale, celui qui part le plus tôt. */
+internal fun shortestFirst(list: List<Connection>): List<Connection> =
+    list.sortedWith(compareBy<Connection> { it.durationMin }.thenBy { it.departure })

@@ -211,8 +211,10 @@ fun PlanScreen(request: PlanDest, onOpenTrip: (TripDest) -> Unit) {
                 )
                 state.results.isNullOrEmpty() -> MessageBox("Aucun itinéraire trouvé")
                 else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(state.results!!) { c ->
-                        ConnectionCard(c, now, onOpenTrip)
+                    val list = state.results!!
+                    items(list.size) { i ->
+                        // Liste triée du plus court au plus long : on signale le premier.
+                        ConnectionCard(list[i], now, onOpenTrip, fastest = i == 0 && list.size > 1)
                     }
                 }
             }
@@ -234,14 +236,18 @@ private fun EndpointRow(icon: androidx.compose.ui.graphics.vector.ImageVector, v
 }
 
 @Composable
-fun ConnectionCard(c: Connection, now: Instant, onOpenTrip: (TripDest) -> Unit) {
+fun ConnectionCard(c: Connection, now: Instant, onOpenTrip: (TripDest) -> Unit, fastest: Boolean = false) {
     var expanded by remember { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clickable { expanded = !expanded }) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${TimeUtils.hhmm(c.departure)} → ${TimeUtils.hhmm(c.arrival)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
-                Text("${c.durationMin} min", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (fastest) {
+                    Text("⚡ ${c.durationMin} min · le plus court", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                } else {
+                    Text("${c.durationMin} min", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

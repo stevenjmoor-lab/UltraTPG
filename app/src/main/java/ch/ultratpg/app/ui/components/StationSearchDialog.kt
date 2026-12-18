@@ -44,6 +44,11 @@ import androidx.compose.ui.window.DialogProperties
 import ch.ultratpg.app.AppGraph
 import ch.ultratpg.app.data.Station
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberCoroutineScope
+import ch.ultratpg.app.data.prefs.RecentSearch
 
 /**
  * Recherche plein écran.
@@ -63,6 +68,15 @@ fun StationSearchDialog(
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val favorites by AppGraph.store.favorites.collectAsState(initial = emptyList())
+    val recents by AppGraph.store.recentSearches.collectAsState(initial = emptyList())
+    val scope = rememberCoroutineScope()
+    // On retient le choix (5 derniers) avant de le transmettre.
+    val pick: (Station) -> Unit = { s ->
+        if (addresses && s.lat != null && s.lon != null) {
+            scope.launch { AppGraph.store.addRecentSearch(RecentSearch(s.name, s.lat, s.lon, s.id, s.isAddress)) }
+        }
+        onPick(s)
+    }
     val focus = remember { FocusRequester() }
 
     LaunchedEffect(query) {
@@ -116,6 +130,19 @@ fun StationSearchDialog(
                             PickRow(Icons.Filled.Star, f.name, "Favori") { onPick(Station(f.id, f.name, f.lat, f.lon)) }
                         }
                     }
+                    if (query.isBlank() && addresses && recents.isNotEmpty()) {
+                        item {
+                            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Recherches récentes", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                TextButton(onClick = { scope.launch { AppGraph.store.clearRecentSearches() } }) { Text("Effacer") }
+                            }
+                        }
+                        items(recents) { r ->
+                            PickRow(Icons.Filled.History, r.name, if (r.isAddress) "Adresse" else "Arrêt") {
+                                pick(Station(r.id, r.name, r.lat, r.lon, isAddress = r.isAddress))
+                            }
+                        }
+                    }
                     error?.let { item { MessageBox(it) } }
                     // Pas de clé : deux adresses peuvent avoir le même nom (sinon crash de la liste).
                     items(results) { s ->
@@ -123,7 +150,7 @@ fun StationSearchDialog(
                             if (s.isAddress) Icons.Filled.Home else Icons.Filled.DirectionsBus,
                             s.name,
                             if (s.isAddress) "Adresse" else "Arrêt",
-                        ) { onPick(s) }
+                        ) { pick(s) }
                     }
                 }
             }

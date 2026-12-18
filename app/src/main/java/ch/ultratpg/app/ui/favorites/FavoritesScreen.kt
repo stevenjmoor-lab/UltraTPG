@@ -214,7 +214,7 @@ fun FavoritesScreen(
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
                         if (s.connections.isEmpty()) Text("Aucune connexion trouvée", Modifier.padding(16.dp))
-                        s.connections.take(2).forEach { c -> ConnectionCard(c, now, onOpenTrip) }
+                        s.connections.take(2).forEachIndexed { i, c -> ConnectionCard(c, now, onOpenTrip, fastest = i == 0 && s.connections.size > 1) }
                     }
                 }
             }

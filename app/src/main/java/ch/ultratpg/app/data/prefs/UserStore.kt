@@ -17,6 +17,18 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.util.UUID
 
+private const val MAX_RECENT = 5
+
+/** Adresse / lieu / arrêt choisi dans une recherche (les 5 derniers). */
+@Serializable
+data class RecentSearch(
+    val name: String,
+    val lat: Double? = null,
+    val lon: Double? = null,
+    val id: String = "",
+    val isAddress: Boolean = true,
+)
+
 @Serializable
 data class FavoriteStation(
     val id: String,
@@ -88,6 +100,7 @@ class UserStore(private val context: Context) {
     private val TRIPS = stringPreferencesKey("smart_trips")
     private val DISMISSED = stringPreferencesKey("dismissed")
     private val NEARBY_LINES = booleanPreferencesKey("nearby_lines")
+    private val RECENT = stringPreferencesKey("recent_searches")
 
     private inline fun <reified T> Preferences.read(key: Preferences.Key<String>, default: T): T =
         this[key]?.let { runCatching { json.decodeFromString<T>(it) }.getOrNull() } ?: default
@@ -98,6 +111,21 @@ class UserStore(private val context: Context) {
         context.dataStore.data.map { it.read(PLACES, emptyList()) }
     val smartTrips: Flow<List<SmartTrip>> =
         context.dataStore.data.map { it.read(TRIPS, emptyList()) }
+
+    val recentSearches: Flow<List<RecentSearch>> =
+        context.dataStore.data.map { it.read(RECENT, emptyList()) }
+
+    /** Garde les 5 dernières recherches, la plus récente en tête, sans doublon. */
+    suspend fun addRecentSearch(r: RecentSearch) {
+        context.dataStore.edit { p ->
+            val list = p.read<List<RecentSearch>>(RECENT, emptyList())
+            p[RECENT] = json.encodeToString((listOf(r) + list.filterNot { it.name == r.name }).take(MAX_RECENT))
+        }
+    }
+
+    suspend fun clearRecentSearches() {
+        context.dataStore.edit { it.remove(RECENT) }
+    }
 
     /** Onglet Proches : vue par lignes (true) ou par arrêts (false). */
     val nearbyByLines: Flow<Boolean> = context.dataStore.data.map { it[NEARBY_LINES] ?: false }

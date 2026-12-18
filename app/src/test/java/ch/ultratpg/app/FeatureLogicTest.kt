@@ -76,4 +76,14 @@ class DynamicWidgetTest {
         assertEquals(at(12, 0), c.nextSwitch(at(7, 30)))
         assertEquals(at(0, 0).plusDays(1), c.nextSwitch(at(17, 0)))   // retour au matin à minuit
     }
+
+    @Test fun connectionsShortestFirst() {
+        val t0 = java.time.Instant.parse("2026-12-18T07:00:00Z")
+        fun c(depMin: Long, durMin: Long) = ch.ultratpg.app.data.Connection(
+            t0.plusSeconds(depMin * 60), t0.plusSeconds((depMin + durMin) * 60), emptyList(),
+        )
+        val sorted = ch.ultratpg.app.data.shortestFirst(listOf(c(0, 30), c(5, 18), c(10, 18), c(2, 25)))
+        org.junit.Assert.assertEquals(listOf(18L, 18L, 25L, 30L), sorted.map { it.durationMin })
+        org.junit.Assert.assertEquals(t0.plusSeconds(300), sorted.first().departure)
+    }
 }
