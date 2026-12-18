@@ -1,8 +1,14 @@
-# UltraTPG 🚌
+# Gebus 🚌
 
-Une app Android simple et rapide pour les transports publics genevois (TPG).
+<img src="docs/screenshots/icone-app.png" width="120">
+
+Une app Android simple et rapide pour les bus et trams de Genève.
+
+> App non officielle, sans lien avec les Transports Publics Genevois (TPG).
+> Données : [transport.opendata.ch](https://transport.opendata.ch).
 
 <p>
+<img src="docs/screenshots/0-accueil.png" width="180">
 <img src="docs/screenshots/1-departs.png" width="180">
 <img src="docs/screenshots/2-suivi-course.png" width="180">
 <img src="docs/screenshots/3-itineraire.png" width="180">

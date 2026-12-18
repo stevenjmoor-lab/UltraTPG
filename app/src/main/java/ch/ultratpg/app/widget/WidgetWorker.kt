@@ -65,7 +65,7 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
                 }
             } catch (e: Exception) {
                 offline = true
-                WidgetContent(title = "UltraTPG", subtitle = "màj impossible · $updated", empty = friendlyError(e) + " — touche ↻ pour réessayer")
+                WidgetContent(title = "Gebus", subtitle = "màj impossible · $updated", empty = friendlyError(e) + " — touche ↻ pour réessayer")
             }
             val h = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180)
             manager.updateAppWidget(id, WidgetRenderer.render(ctx, id, content, WidgetRenderer.rowsFor(h)))

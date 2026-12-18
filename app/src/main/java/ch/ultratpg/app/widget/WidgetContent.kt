@@ -59,7 +59,7 @@ data class WidgetContent(
         )
 
         val NO_FAVORITES = WidgetContent(
-            title = "UltraTPG",
+            title = "Gebus",
             subtitle = "",
             empty = "Ajoute un arrêt en favori ⭐ dans l'app pour voir ses départs ici.",
         )

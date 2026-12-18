@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="432" height="432">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF8A3D"/><stop offset="1" stop-color="#E8400C"/>
+    </linearGradient>
+  </defs>
+  <rect width="108" height="108" fill="url(#bg)"/>
+  <g transform="translate(54,54) scale(0.86) translate(-54,-52)">
+  <!-- ombre douce -->
+  <path fill="#000000" fill-opacity="0.16" d="M54,82.5C48,74.5 34.5,62 34.5,47.5A19.5,19.5 0 1,1 73.5,47.5C73.5,62 60,74.5 54,82.5Z"/>
+  <!-- épingle -->
+  <path fill="#FFFFFF" d="M54,80C48,72 34.5,59.5 34.5,45A19.5,19.5 0 1,1 73.5,45C73.5,59.5 60,72 54,80Z"/>
+  <!-- bus -->
+  <g transform="translate(40.8,31.2) scale(1.1)" fill="#E8400C">
+    <path d="M4,16c0,0.88 0.39,1.67 1,2.22L5,20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22L20,6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11L6,11L6,6h12v5z"/>
+  </g>
+  <!-- ondes temps réel -->
+  <g fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round">
+    <path d="M65.97,22.48A25.5,25.5 0 0,1 76.52,33.03"/>
+    <path d="M70.69,18.29A31.5,31.5 0 0,1 80.71,28.31" stroke-opacity="0.7"/>
+  </g>
+  </g>
+</svg>

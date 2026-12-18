@@ -1,5 +1,8 @@
 package ch.ultratpg.app
 
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
 import kotlinx.coroutines.flow.first
 import android.app.Application
 import android.graphics.Bitmap
@@ -370,5 +373,28 @@ class ScreenshotTest {
         show { StationSearchDialog(title = "Adresse, lieu ou arrêt", addresses = true, onDismiss = {}, onPick = {}) }
         waitFor(5_000) { has("Recherches récentes") && has("Gare Cornavin") }
         save("0c-recherches-recentes")
+    }
+
+    /** L'icône de l'app telle qu'un lanceur la dessine (adaptative, en rond). */
+    @Test fun appIcon() {
+        val ctx = rule.activity
+        val d = ctx.getDrawable(ch.ultratpg.app.R.mipmap.ic_launcher)!!
+        org.junit.Assert.assertTrue(d is android.graphics.drawable.AdaptiveIconDrawable)
+        show {
+            androidx.compose.foundation.layout.Row(Modifier.padding(24.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(24.dp)) {
+                listOf(96, 48).forEach { sz ->
+                    androidx.compose.foundation.Image(
+                        androidx.compose.ui.graphics.painter.BitmapPainter(
+                            android.graphics.Bitmap.createBitmap(288, 288, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
+                                d.setBounds(0, 0, 288, 288); d.draw(android.graphics.Canvas(b))
+                            }.asImageBitmap()
+                        ),
+                        null, Modifier.size(sz.dp).clip(androidx.compose.foundation.shape.CircleShape),
+                    )
+                }
+            }
+        }
+        waitFor(2_000) { true }
+        save("icone-app")
     }
 }

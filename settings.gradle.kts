@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "UltraTPG"
+rootProject.name = "Gebus"
 include(":app")

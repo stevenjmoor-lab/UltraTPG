@@ -77,7 +77,7 @@ interface TransportApi {
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(20, TimeUnit.SECONDS)
                 .addInterceptor { chain ->
-                    val req = chain.request().newBuilder().header("User-Agent", "UltraTPG-Android/0.2").build()
+                    val req = chain.request().newBuilder().header("User-Agent", "Gebus-Android/0.4").build()
                     // Sur téléphone, une requête échoue souvent pendant un passage wifi ↔ 4G ou au réveil
                     // du réseau : on réessaie deux fois (0,5 s puis 1,5 s) avant d'abandonner.
                     var attempt = 0

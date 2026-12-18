@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SegmentedButton
@@ -63,6 +64,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -230,7 +232,7 @@ fun NearbyScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = { TopAppBar(title = { Text("UltraTPG", fontWeight = FontWeight.Bold) }) },
+        topBar = { TopAppBar(title = { GebusLogo() }) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             // Barre de recherche
@@ -377,6 +379,35 @@ private fun TargetBar(target: Station, onPlan: () -> Unit, onClear: () -> Unit) 
             }
             IconButton(onClick = onClear) { Icon(Icons.Filled.Close, "Revenir à ma position") }
         }
+    }
+}
+
+/** Titre de l'accueil : l'épingle de l'icône et « Ge·bus », le « bus » en orange. */
+@Composable
+private fun GebusLogo() {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        // Fond + épingle de l'icône (painterResource ne lit pas une icône adaptative).
+        // Le lanceur n'en montre que les 72 dp centraux sur 108 : on agrandit d'autant et on coupe en rond.
+        Box(Modifier.size(34.dp).clip(androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+            listOf(ch.ultratpg.app.R.drawable.ic_launcher_background, ch.ultratpg.app.R.drawable.ic_launcher_foreground).forEach {
+                androidx.compose.foundation.Image(
+                    androidx.compose.ui.res.painterResource(it),
+                    contentDescription = null,
+                    modifier = Modifier.requiredSize(51.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            androidx.compose.ui.text.buildAnnotatedString {
+                append("Ge")
+                pushStyle(androidx.compose.ui.text.SpanStyle(color = MaterialTheme.colorScheme.primary))
+                append("bus")
+                pop()
+            },
+            fontWeight = FontWeight.ExtraBold,
+            style = MaterialTheme.typography.headlineSmall,
+        )
     }
 }
 
