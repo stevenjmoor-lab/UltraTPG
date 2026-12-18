@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,6 +20,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -114,7 +116,7 @@ class TripViewModel(private val tripId: String, private val date: String?) : Vie
 fun TripScreen(dest: TripDest, onBack: () -> Unit, onOpenStation: (String, String) -> Unit) {
     val vm: TripViewModel = viewModel(key = "trip-${dest.tripId}-${dest.date}") { TripViewModel(dest.tripId, dest.date) }
     val state by vm.state.collectAsStateWithLifecycle()
-    val now = rememberNow(5_000)
+    val now = rememberNow(1_000) // chaque seconde : le bus avance en continu
     val trip = state.trip
     val estimate = remember(trip, now) { trip?.let { TripEstimator.estimate(it.stops, now) } }
     val line = trip?.line ?: Line(dest.line, Mode.BUS)
@@ -182,6 +184,14 @@ private fun Timeline(
                 (est.state == VehicleEstimate.State.RUNNING && (i < est.lastStopIndex || (i == est.lastStopIndex && !est.atStop))))
             val here = est != null && est.state == VehicleEstimate.State.RUNNING && est.atStop && i == est.lastStopIndex
             val busAfter = est != null && est.state == VehicleEstimate.State.RUNNING && !est.atStop && i == est.lastStopIndex
+            // Le bus glisse d'un arrêt au suivant : dans la 1re moitié il est sous l'arrêt i, ensuite au-dessus de i+1.
+            val moving = est != null && est.state == VehicleEstimate.State.RUNNING && !est.atStop
+            val busOffset: Float? = when {
+                !moving -> null
+                i == est!!.lastStopIndex && est.fraction < 0.5 -> est.fraction.toFloat()
+                i == est!!.lastStopIndex + 1 && est.fraction >= 0.5 -> (est.fraction - 1).toFloat()
+                else -> null
+            }
             StopRow(
                 stop = stop,
                 first = i == 0,
@@ -189,6 +199,7 @@ private fun Timeline(
                 passed = passed,
                 vehicleHere = here || (est?.state == VehicleEstimate.State.NOT_STARTED && i == 0),
                 vehicleAfter = busAfter,
+                vehicleOffset = busOffset,
                 highlighted = stop.stationId != null && stop.stationId == highlightId,
                 color = color,
                 now = now,
@@ -207,6 +218,8 @@ private fun StopRow(
     passed: Boolean,
     vehicleHere: Boolean,
     vehicleAfter: Boolean,
+    /** Position du bus en mouvement, en hauteurs de ligne depuis le centre de cet arrêt (-0.5..0.5). */
+    vehicleOffset: Float?,
     highlighted: Boolean,
     color: Color,
     now: Instant,
@@ -243,10 +256,14 @@ private fun StopRow(
                     .padding(if (vehicleHere) 3.dp else 2.dp)
                     .background(if (vehicleHere) MaterialTheme.colorScheme.primary else color.copy(alpha = faded), CircleShape),
             )
-            if (vehicleAfter) {
-                Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
-                    Text(vehicleEmoji)
-                }
+            if (vehicleOffset != null) {
+                // Glissement fluide entre deux mises à jour (chaque seconde).
+                val off by androidx.compose.animation.core.animateFloatAsState(
+                    vehicleOffset,
+                    androidx.compose.animation.core.tween(1_000, easing = androidx.compose.animation.core.LinearEasing),
+                    label = "bus",
+                )
+                Text(vehicleEmoji, Modifier.offset(y = 56.dp * off))
             }
         }
         Column(Modifier.weight(1f)) {
@@ -281,7 +298,24 @@ private fun TripMap(trip: TripDetail, est: VehicleEstimate?, modifier: Modifier)
     val points = remember(trip) { trip.stops.mapNotNull { s -> if (s.lat != null && s.lon != null) LatLng(s.lat, s.lon) else null } }
     val center = points.getOrNull(points.size / 2) ?: LatLng(46.2044, 6.1432)
 
-    MapLibreView(modifier, center, 13.0) { map = it }
+    // On suit le bus, zoomé dessus, tant qu'on ne déplace pas la carte soi-même.
+    var follow by remember { mutableStateOf(true) }
+    var framed by remember { mutableStateOf(false) }
+
+    Box(modifier) {
+        MapLibreView(Modifier.fillMaxSize(), center, 13.0) { m ->
+            map = m
+            m.addOnCameraMoveStartedListener { reason ->
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) follow = false
+            }
+        }
+        if (!follow) {
+            androidx.compose.material3.SmallFloatingActionButton(
+                onClick = { follow = true; framed = false },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
+            ) { Icon(Icons.Filled.MyLocation, "Suivre le bus") }
+        }
+    }
 
     // Tracé de la ligne + arrêts (une fois)
     LaunchedEffect(map, trip) {
@@ -295,22 +329,47 @@ private fun TripMap(trip: TripDetail, est: VehicleEstimate?, modifier: Modifier)
             trip.stops.forEach { s ->
                 if (s.lat != null && s.lon != null) m.addMarker(MarkerOptions().position(LatLng(s.lat, s.lon)).title(s.name).icon(stopIcon))
             }
-            val bounds = LatLngBounds.Builder().includes(points).build()
-            m.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 60))
+            if (!framed) {
+                val bounds = LatLngBounds.Builder().includes(points).build()
+                m.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 60))
+            }
         }
     }
-    // Position estimée du véhicule (mise à jour toutes les 5 s)
-    LaunchedEffect(map, est?.lat, est?.lon) {
+    // Position estimée du véhicule : glisse en continu (mise à jour chaque seconde, animée).
+    LaunchedEffect(map, est?.lat, est?.lon, follow) {
         val m = map ?: return@LaunchedEffect
         val show = est != null && est.lat != null && est.lon != null && est.state != VehicleEstimate.State.FINISHED
         val current = busMarker?.takeIf { m.markers.contains(it) }
-        when {
-            !show -> { current?.let { m.removeMarker(it) }; busMarker = null }
-            current != null -> { current.position = LatLng(est!!.lat!!, est.lon!!); m.updateMarker(current) }
-            else -> busMarker = m.addMarker(
-                MarkerOptions().position(LatLng(est!!.lat!!, est.lon!!)).title("Position estimée")
+        if (!show) {
+            current?.let { m.removeMarker(it) }
+            busMarker = null
+            return@LaunchedEffect
+        }
+        val target = LatLng(est!!.lat!!, est.lon!!)
+        if (current == null) {
+            busMarker = m.addMarker(
+                MarkerOptions().position(target).title("Position estimée")
                     .icon(MapIcons.vehicle(context, color, trip.line.mode))
             )
+        } else {
+            val from = current.position
+            val anim = android.animation.ValueAnimator.ofFloat(0f, 1f).setDuration(1_000)
+            anim.interpolator = android.view.animation.LinearInterpolator()
+            anim.addUpdateListener { a ->
+                val f = a.animatedValue as Float
+                current.position = LatLng(from.latitude + (target.latitude - from.latitude) * f, from.longitude + (target.longitude - from.longitude) * f)
+                m.updateMarker(current)
+            }
+            anim.start()
+        }
+        if (follow) {
+            if (!framed) {
+                // Premier cadrage : zoomé sur le bus pour bien voir où il est.
+                m.animateCamera(CameraUpdateFactory.newLatLngZoom(target, 15.0), 600)
+                framed = true
+            } else {
+                m.easeCamera(CameraUpdateFactory.newLatLng(target), 1_000)
+            }
         }
     }
     // Ma position en direct
