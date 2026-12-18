@@ -352,10 +352,9 @@ class ScreenshotTest {
         rule.onNode(hasSetTextAction()).performTextInput("rue de lausanne 107")
         waitFor(20_000) { has("Rue de Lausanne 107") }
         rule.onAllNodes(hasText("Rue de Lausanne 107", substring = true)).onFirst().performClick()
-        waitFor(30_000) { has("Arrêts proches de") && has("Carte") && has("min à pied") }
-        save("0b-accueil-adresse")
-        rule.onAllNodes(hasText("Y aller")).onFirst().performClick()
-        waitFor(2_000) { planned != null }
+        // Directement l'itinéraire de ma position jusqu'à l'adresse.
+        waitFor(5_000) { planned != null }
+        org.junit.Assert.assertTrue(planned!!.contains("Rue de Lausanne 107"))
     }
 
     @Test fun recentSearches() {

@@ -223,9 +223,9 @@ fun NearbyScreen(
             onDismiss = { searching = false },
             onPick = {
                 searching = false
-                // Un arrêt : ses départs directement. Une adresse : les arrêts les plus proches.
-                if (!it.isAddress && it.id.isNotEmpty()) onOpenStation(it.id, it.name)
-                else if (it.lat != null && it.lon != null) vm.searchAround(it)
+                // « Où vas-tu ? » : directement l'itinéraire de ma position jusque-là.
+                if (it.lat != null && it.lon != null) onPlanTo(it)
+                else if (it.id.isNotEmpty()) onOpenStation(it.id, it.name)
             },
         )
     }
