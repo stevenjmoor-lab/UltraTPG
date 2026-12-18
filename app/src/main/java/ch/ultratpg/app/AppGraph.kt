@@ -16,6 +16,7 @@ object AppGraph {
 
     fun init(context: Context) {
         if (::repository.isInitialized) return
+        ch.ultratpg.app.location.LocationHelper.init(context)
         repository = TransitRepository(disk = ch.ultratpg.app.data.DiskCache(java.io.File(context.applicationContext.filesDir, "offline")))
         store = UserStore(context.applicationContext)
         stops = StopIndex(context.applicationContext)

@@ -47,8 +47,26 @@ object LocationHelper {
 
     /** Dernière position connue de l'app, partagée entre les écrans (évite d'attendre le GPS). */
     @Volatile private var last: Pair<Long, LatLon>? = null
+    private var prefs: android.content.SharedPreferences? = null
 
-    fun remember(p: LatLon) { last = System.currentTimeMillis() to p }
+    /** Charge la dernière position enregistrée (utile au widget « Autour de moi »). */
+    fun init(ctx: Context) {
+        if (prefs != null) return
+        val p = ctx.applicationContext.getSharedPreferences("location", Context.MODE_PRIVATE)
+        prefs = p
+        if (p.contains("lat")) {
+            last = p.getLong("at", 0) to LatLon(p.getFloat("lat", 0f).toDouble(), p.getFloat("lon", 0f).toDouble())
+        }
+    }
+
+    fun remember(p: LatLon) {
+        val now = System.currentTimeMillis()
+        last = now to p
+        prefs?.edit()?.putLong("at", now)?.putFloat("lat", p.lat.toFloat())?.putFloat("lon", p.lon.toFloat())?.apply()
+    }
+
+    /** Dernière position connue, quel que soit son âge, avec sa date (ms). */
+    fun lastKnown(): Pair<Long, LatLon>? = last
 
     /** Position mesurée il y a moins de [maxAgeMs], sinon null. */
     fun recent(maxAgeMs: Long = 120_000): LatLon? =

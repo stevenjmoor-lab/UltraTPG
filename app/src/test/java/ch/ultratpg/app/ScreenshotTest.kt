@@ -44,6 +44,7 @@ import ch.ultratpg.app.ui.nearby.NearbyStation
 import ch.ultratpg.app.ui.nearby.groupByLine
 import ch.ultratpg.app.widget.WidgetContent
 import ch.ultratpg.app.widget.WidgetRenderer
+import ch.ultratpg.app.widget.WidgetWorker
 import ch.ultratpg.app.data.TimeUtils
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
@@ -290,5 +291,27 @@ class ScreenshotTest {
         // L'arrêt le plus proche de « Maison » est proposé d'office pour le matin.
         waitFor(20_000) { has("Matin ✓") && has("Soir ✓") && has("direction") && !has("Chargement des lignes") }
         save("12-trajet-du-jour")
+    }
+
+    @Test fun nearbyWidget() {
+        val act = run { show { Text("") }; waitFor(1_000) { true }; rule.activity }
+        ch.ultratpg.app.location.LocationHelper.init(act)
+        ch.ultratpg.app.location.LocationHelper.remember(ch.ultratpg.app.location.LatLon(46.1983, 6.1423)) // Plainpalais
+        val content = runBlocking { WidgetWorker.nearbyContent(act, TimeUtils.hhmm(Instant.now())) {} }
+        println("Widget Autour de moi : ${content.title} / ${content.subtitle} / ${content.rows.size} départs")
+        org.junit.Assert.assertTrue(content.title.contains("Plainpalais") && content.rows.isNotEmpty())
+        org.junit.Assert.assertTrue("sans permission arrière-plan : dernière position connue", content.subtitle.contains("position de"))
+        val dm = act.resources.displayMetrics.density
+        val frame = android.widget.FrameLayout(act)
+        rule.runOnUiThread {
+            frame.addView(WidgetRenderer.render(act, 3, content, WidgetRenderer.rowsFor(200)).apply(act, frame))
+            val w = (360 * dm).toInt(); val h = (200 * dm).toInt()
+            frame.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY))
+            frame.layout(0, 0, w, h)
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            frame.draw(Canvas(bmp))
+            File(outDir, "13-widget-autour-de-moi.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
     }
 }

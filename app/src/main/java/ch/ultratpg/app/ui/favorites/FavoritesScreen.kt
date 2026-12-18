@@ -182,6 +182,10 @@ fun FavoritesScreen(
                                     text = { Text("Widget Trajet du jour (matin / soir)") },
                                     onClick = { menu = false; wm.requestPinAppWidget(ComponentName(ctx, ch.ultratpg.app.widget.DynamicWidget::class.java), null, null) },
                                 )
+                                DropdownMenuItem(
+                                    text = { Text("Widget Autour de moi (arrêt le plus proche)") },
+                                    onClick = { menu = false; wm.requestPinAppWidget(ComponentName(ctx, ch.ultratpg.app.widget.NearbyWidget::class.java), null, null) },
+                                )
                             }
                         }
                     }

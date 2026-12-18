@@ -77,5 +77,28 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_dynamic_info" />
         </receiver>
+
+        <activity
+            android:name=".widget.NearbyConfigActivity"
+            android:exported="true"
+            android:label="Widget Autour de moi"
+            android:excludeFromRecents="true"
+            android:taskAffinity="ch.ultratpg.app.widgetconfig">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".widget.NearbyWidget"
+            android:exported="false"
+            android:label="Autour de moi UltraTPG">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_nearby_info" />
+        </receiver>
     </application>
 </manifest>

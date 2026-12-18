@@ -27,7 +27,8 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         val ctx = applicationContext
         val ids = DeparturesWidget.widgetIds(ctx)
         val dynIds = DynamicWidget.widgetIds(ctx)
-        if (ids.isEmpty() && dynIds.isEmpty()) return Result.success()
+        val nearIds = NearbyWidget.widgetIds(ctx)
+        if (ids.isEmpty() && dynIds.isEmpty() && nearIds.isEmpty()) return Result.success()
         AppGraph.init(ctx)
         val manager = AppWidgetManager.getInstance(ctx)
         val updated = TimeUtils.hhmm(Instant.now())
@@ -97,6 +98,18 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         }
         nextSwitch?.let { scheduleAt(ctx, it) }
 
+        // Widget « Autour de moi » : arrêt le plus proche de la position actuelle.
+        if (nearIds.isNotEmpty()) {
+            val content = try { nearbyContent(ctx, updated) { offline = true } } catch (e: Exception) {
+                offline = true
+                WidgetContent(title = "📍 Autour de moi", subtitle = "màj impossible · $updated", empty = friendlyError(e) + " — touche ↻ pour réessayer")
+            }
+            for (id in nearIds) {
+                val h = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180)
+                manager.updateAppWidget(id, WidgetRenderer.render(ctx, id, content, WidgetRenderer.rowsFor(h), NearbyConfigActivity::class.java))
+            }
+        }
+
         // Pas de réseau : nouvel essai dès que la connexion revient (au plus tôt dans 2 min).
         if (offline) retryWhenOnline(ctx)
         return Result.success()
@@ -115,6 +128,32 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
     }
 
     companion object {
+        internal suspend fun nearbyContent(ctx: Context, updated: String, onOffline: () -> Unit): WidgetContent {
+            // Position fraîche si on a le droit en arrière-plan, sinon la dernière connue de l'app.
+            val fresh = if (LocationHelper.hasBackgroundLocation(ctx)) LocationHelper.current(ctx, maxAgeMs = 60_000) else null
+            val known = LocationHelper.lastKnown()
+            val here = fresh ?: known?.second
+                ?: return WidgetContent(title = "📍 Autour de moi", subtitle = "", empty = "Position inconnue : ouvre l'app une fois, ou touche ici pour autoriser la localisation.")
+            val posNote = if (fresh != null) "" else known?.let { "position de ${TimeUtils.hhmm(Instant.ofEpochMilli(it.first))} · " } ?: ""
+            val stops = AppGraph.stops.nearest(here, n = 3, maxM = 2_000)
+            if (stops.isEmpty()) return WidgetContent(title = "📍 Autour de moi", subtitle = posNote + "màj $updated", empty = "Aucun arrêt TPG à moins de 2 km.")
+            // Le plus proche qui a des départs (un arrêt peut être desservi seulement en heures de pointe).
+            var lastError: Exception? = null
+            for (st in stops) {
+                val b = try { AppGraph.repository.board(st.id) } catch (e: Exception) { lastError = e; continue }
+                val deps = b.departures.filter { !it.cancelled && it.expected.isAfter(Instant.now().minusSeconds(30)) }
+                if (deps.isEmpty()) continue
+                if (b.offline) onOffline()
+                val stamp = if (b.offline) "hors ligne · données de ${TimeUtils.hhmm(b.fetchedAt)}" else "màj $updated"
+                return WidgetContent.forStation(st.name, st.id, deps, 0, 1, updated).copy(
+                    title = "📍 ${st.name}",
+                    subtitle = (st.distanceM?.let { "à $it m · " } ?: "") + posNote + stamp,
+                )
+            }
+            lastError?.let { throw it }
+            return WidgetContent(title = "📍 ${stops.first().name}", subtitle = posNote + "màj $updated", empty = "Aucun départ prévu", stationId = stops.first().id, stationName = stops.first().name)
+        }
+
         private const val PERIODIC = "widget_periodic"
         private const val NOW = "widget_now"
 
@@ -155,7 +194,7 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
 
         /** Appelé au démarrage de l'app : relance le rafraîchissement si des widgets existent. */
         fun ensureScheduled(ctx: Context) {
-            if (DeparturesWidget.widgetIds(ctx).isNotEmpty() || DynamicWidget.widgetIds(ctx).isNotEmpty()) {
+            if (DeparturesWidget.widgetIds(ctx).isNotEmpty() || DynamicWidget.widgetIds(ctx).isNotEmpty() || NearbyWidget.widgetIds(ctx).isNotEmpty()) {
                 schedulePeriodic(ctx)
                 refreshNow(ctx)
             }
