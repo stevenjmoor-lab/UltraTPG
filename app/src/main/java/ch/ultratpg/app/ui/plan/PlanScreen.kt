@@ -1,5 +1,8 @@
 package ch.ultratpg.app.ui.plan
 
+import androidx.compose.runtime.rememberCoroutineScope
+import ch.ultratpg.app.ui.components.nearestQuay
+import ch.ultratpg.app.ui.components.openWalkTo
 import android.app.Application
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
@@ -238,16 +241,22 @@ private fun EndpointRow(icon: androidx.compose.ui.graphics.vector.ImageVector, v
 @Composable
 fun ConnectionCard(c: Connection, now: Instant, onOpenTrip: (TripDest) -> Unit, fastest: Boolean = false) {
     var expanded by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clickable { expanded = !expanded }) {
         Column(Modifier.padding(16.dp)) {
+            if (fastest) {
+                Text("⚡ LE PLUS COURT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(2.dp))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${TimeUtils.hhmm(c.departure)} → ${TimeUtils.hhmm(c.arrival)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
-                if (fastest) {
-                    Text("⚡ ${c.durationMin} min · le plus court", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                } else {
-                    Text("${c.durationMin} min", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Text(
+                    "${c.durationMin} min",
+                    color = if (fastest) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (fastest) FontWeight.SemiBold else null,
+                )
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -274,6 +283,26 @@ fun ConnectionCard(c: Connection, now: Instant, onOpenTrip: (TripDest) -> Unit, 
                     )
                     Text("· ${r.fromName}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     DelayLabel(r.delayMin)
+                }
+                // Trouver l'arrêt de départ : Google Maps à pied jusqu'au quai de CE bus.
+                r.fromStationId?.let { sid ->
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                val st = AppGraph.stops.byId(sid)
+                                val quay = st?.quayFor(r.platform) ?: st?.let { nearestQuay(it) }
+                                if (quay != null) openWalkTo(context, quay)
+                            }
+                        },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.DirectionsWalk, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "Aller à l'arrêt ${r.fromName.substringAfter(", ")}" + (r.platform?.let { " · quai $it" } ?: ""),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
             AnimatedVisibility(expanded) {
