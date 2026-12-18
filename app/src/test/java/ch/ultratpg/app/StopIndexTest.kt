@@ -34,6 +34,20 @@ class StopIndexTest {
         assertTrue(index.nearest(LatLon(47.37, 8.54)).isEmpty()) // Zurich : rien
     }
 
+    @Test fun quaysFromOpenStreetMap() = runBlocking {
+        val all = index.all()
+        val rive = all.first { it.id == "8587061" }
+        println("Rive : ${rive.quays.size} quais")
+        assertTrue(rive.quays.size >= 8)
+        // Chaque quai reste près de son arrêt.
+        assertTrue(rive.quays.all { LocationHelper.distanceM(LatLon(rive.lat!!, rive.lon!!), LatLon(it.lat, it.lon)) < 400 })
+        assertTrue(all.count { it.quays.isNotEmpty() } > 700)
+        // La distance compte jusqu'au quai le plus proche, pas jusqu'au centre de l'arrêt.
+        val q = rive.quays.maxBy { LocationHelper.distanceM(LatLon(rive.lat!!, rive.lon!!), LatLon(it.lat, it.lon)) }
+        val atQuay = index.nearest(LatLon(q.lat, q.lon), n = 20).first { it.id == rive.id }
+        assertTrue("à ${atQuay.distanceM} m", atQuay.distanceM!! <= 2)
+    }
+
     @Test fun boundsOfCityCenter() = runBlocking {
         val visible = index.inBounds(46.195, 6.130, 46.215, 6.160)
         println("${visible.size} arrêts dans le centre-ville")

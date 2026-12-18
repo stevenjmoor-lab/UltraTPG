@@ -78,9 +78,11 @@ fun NearbyMap(
         stopMarkers.keys.mapNotNull { id -> m.markers.firstOrNull { it.id == id } }.forEach { m.removeMarker(it) }
         stopMarkers.clear()
         val icon = MapIcons.stop(context, primary)
-        stations.filter { it.lat != null && it.lon != null }.forEach { s ->
-            val mk = m.addMarker(MarkerOptions().position(LatLng(s.lat!!, s.lon!!)).title(s.name).icon(icon))
-            stopMarkers[mk.id] = s
+        stations.forEach { s ->
+            s.points.forEach { q ->
+                val mk = m.addMarker(MarkerOptions().position(LatLng(q.lat, q.lon)).title(s.name).icon(icon))
+                stopMarkers[mk.id] = s
+            }
         }
         pin?.let { m.removeMarker(it) }
         pin = targetPos?.let { p -> m.addMarker(MarkerOptions().position(LatLng(p.lat, p.lon)).title(target!!.name).icon(MapIcons.pin(context))) }
@@ -96,7 +98,7 @@ fun NearbyMap(
 }
 
 private fun frame(m: MapLibreMap, me: LatLon?, stations: List<Station>) {
-    val pts = stations.mapNotNull { s -> if (s.lat != null && s.lon != null) LatLng(s.lat, s.lon) else null } +
+    val pts = stations.flatMap { s -> s.points.map { LatLng(it.lat, it.lon) } } +
         listOfNotNull(me?.let { LatLng(it.lat, it.lon) })
     when {
         pts.size >= 2 -> m.moveCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(pts).build(), 70))

@@ -24,6 +24,15 @@ import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.Point
 
 /** Fond de carte OpenStreetMap gratuit et sans clé (openfreemap.org). */
 const val MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
@@ -60,7 +69,7 @@ fun MapLibreView(
                 map.uiSettings.isRotateGesturesEnabled = false
                 map.uiSettings.isAttributionEnabled = true
                 map.uiSettings.isLogoEnabled = false
-                map.setStyle(MAP_STYLE_URL) { onReady(map) }
+                map.setStyle(MAP_STYLE_URL) { style -> hideBaseTransitStops(style); onReady(map) }
             }
         }
     }
@@ -86,6 +95,62 @@ fun MapLibreView(
         }
     }
     AndroidView(factory = { mapView }, modifier = modifier)
+}
+
+/** Couches du fond de carte OpenFreeMap « liberty » qui dessinent des points d'intérêt. */
+private val BASE_POI_LAYERS = listOf("poi_transit", "poi_r1", "poi_r7", "poi_r20")
+
+/**
+ * Le fond de carte dessine ses propres arrêts de bus et de tram (icônes bleues) :
+ * on les retire pour ne garder que les nôtres, cliquables. Les gares restent.
+ */
+fun hideBaseTransitStops(style: Style) {
+    val notStop = Expression.all(
+        Expression.neq(Expression.get("class"), Expression.literal("bus")),
+        Expression.neq(Expression.get("subclass"), Expression.literal("tram_stop")),
+        Expression.neq(Expression.get("subclass"), Expression.literal("bus_stop")),
+    )
+    for (id in BASE_POI_LAYERS) {
+        val layer = style.getLayerAs<SymbolLayer>(id) ?: continue
+        val old = layer.filter
+        layer.setFilter(if (old != null) Expression.all(old, notStop) else notStop)
+    }
+}
+
+private const val STOP_LABELS_SOURCE = "gebus-stops"
+private const val STOP_LABELS_LAYER = "gebus-stop-labels"
+
+/**
+ * Le nom de nos arrêts sous leur panneau, comme le faisait le fond de carte
+ * (seulement de près, pour ne pas surcharger). « Genève, Rive » → « Rive ».
+ */
+fun Style.showStopLabels(stations: List<ch.ultratpg.app.data.Station>) {
+    // Un nom par quai : MapLibre masque ceux qui se chevauchent, il en reste un ou deux par arrêt.
+    val features = stations.flatMap { s ->
+        s.points.map { q ->
+            Feature.fromGeometry(Point.fromLngLat(q.lon, q.lat)).apply {
+                addStringProperty("label", s.name.substringAfter(", "))
+            }
+        }
+    }
+    val fc = FeatureCollection.fromFeatures(features)
+    val src = getSourceAs<GeoJsonSource>(STOP_LABELS_SOURCE)
+    if (src != null) { src.setGeoJson(fc); return }
+    addSource(GeoJsonSource(STOP_LABELS_SOURCE, fc))
+    addLayer(
+        SymbolLayer(STOP_LABELS_LAYER, STOP_LABELS_SOURCE).withProperties(
+            PropertyFactory.textField(Expression.get("label")),
+            PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
+            PropertyFactory.textSize(12f),
+            PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
+            PropertyFactory.textOffset(arrayOf(0f, 1.1f)),
+            PropertyFactory.textMaxWidth(8f),
+            PropertyFactory.textColor("#2E3A48"),
+            PropertyFactory.textHaloColor("#FFFFFF"),
+            PropertyFactory.textHaloWidth(1.5f),
+            PropertyFactory.textOptional(true),
+        ).apply { minZoom = 15.5f }
+    )
 }
 
 /**

@@ -10,7 +10,15 @@ data class Station(
     val distanceM: Int? = null,
     /** true = adresse ou lieu (pas d'id d'arrêt). */
     val isAddress: Boolean = false,
-)
+    /** Position de chaque quai (OpenStreetMap). Vide = on n'a que le point central. */
+    val quays: List<Quay> = emptyList(),
+) {
+    /** Où dessiner l'arrêt : chaque quai, ou à défaut le point central. */
+    val points: List<Quay>
+        get() = quays.ifEmpty { if (lat != null && lon != null) listOf(Quay(lat, lon)) else emptyList() }
+}
+
+data class Quay(val lat: Double, val lon: Double)
 
 /** Type de véhicule, déduit du categoryCode de l'API. */
 enum class Mode { BUS, TRAM, TRAIN, BOAT, CABLEWAY, OTHER;

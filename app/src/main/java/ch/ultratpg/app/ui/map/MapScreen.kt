@@ -39,6 +39,7 @@ import ch.ultratpg.app.location.LocationHelper
 import ch.ultratpg.app.ui.components.LineBadge
 import ch.ultratpg.app.ui.components.MapLibreView
 import ch.ultratpg.app.ui.components.MapIcons
+import ch.ultratpg.app.ui.components.showStopLabels
 import ch.ultratpg.app.ui.components.placeMe
 import ch.ultratpg.app.ui.components.rememberLiveLocation
 import ch.ultratpg.app.ui.components.rememberNow
@@ -109,10 +110,14 @@ fun MapScreen(onOpenStation: (String, String) -> Unit) {
             val m = map ?: return@LaunchedEffect
             val icon = MapIcons.stop(context, primary)
             val known = markerToStation.values.map { it.id }.toSet()
-            stations.filter { it.id !in known && it.lat != null && it.lon != null }.forEach { s ->
-                val mk = m.addMarker(MarkerOptions().position(LatLng(s.lat!!, s.lon!!)).title(s.name).icon(icon))
-                markerToStation[mk.id] = s
+            // Un panneau par quai (positions OpenStreetMap), tous ouvrent le même arrêt.
+            stations.filter { it.id !in known }.forEach { s ->
+                s.points.forEach { q ->
+                    val mk = m.addMarker(MarkerOptions().position(LatLng(q.lat, q.lon)).title(s.name).icon(icon))
+                    markerToStation[mk.id] = s
+                }
             }
+            m.style?.showStopLabels(stations)
         }
         // Charge les départs de l'arrêt sélectionné
         LaunchedEffect(selected) {
