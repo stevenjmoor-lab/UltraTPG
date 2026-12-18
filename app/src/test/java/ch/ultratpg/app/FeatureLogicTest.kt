@@ -104,6 +104,11 @@ class DynamicWidgetTest {
         org.junit.Assert.assertEquals(listOf(4, 9), shortWalk.map { it.walkBeforeMin })
         // Que des arrêts loin : c'est le seul moyen, on garde tout.
         org.junit.Assert.assertEquals(2, ch.ultratpg.app.data.shortWalkFirst(listOf(c(10), c(15))).size)
+        // Même bus, mais descendre tôt et marcher 18 min à l'arrivée : retiré.
+        val ride = ch.ultratpg.app.data.Leg.Ride(line, "Nations", "Les Ouches", "1", t0, t0, "Nations", t0.plusSeconds(1200), 0, "A", null, null, 5)
+        val farEnd = ch.ultratpg.app.data.Connection(t0, t0.plusSeconds(1380), listOf(ch.ultratpg.app.data.Leg.Walk(3, "A"), ride, ch.ultratpg.app.data.Leg.Walk(18, null)))
+        val nearEnd = ch.ultratpg.app.data.Connection(t0, t0.plusSeconds(1560), listOf(ch.ultratpg.app.data.Leg.Walk(3, "A"), ride, ch.ultratpg.app.data.Leg.Walk(3, null)))
+        org.junit.Assert.assertEquals(listOf(nearEnd), ch.ultratpg.app.data.shortWalkFirst(listOf(farEnd, nearEnd)))
     }
 
     @Test fun changeMustSaveFiveMinutes() {

@@ -354,15 +354,15 @@ class TransitRepository(
     }
 }
 
-/** Marche maximale jusqu'au premier arrêt (minutes). */
+/** Marche maximale à chaque bout du trajet ou entre deux bus (minutes). */
 const val MAX_WALK_TO_STOP_MIN = 9
 
 /**
- * Sans les trajets qui demandent plus de [maxMin] min de marche pour rejoindre le
- * premier arrêt… sauf si c'est le seul moyen : alors on les garde tous.
+ * Sans les trajets qui ont une marche de plus de [maxMin] min (vers le premier arrêt, entre deux bus
+ * ou à l'arrivée)… sauf si c'est le seul moyen : alors on les garde tous.
  */
 internal fun shortWalkFirst(list: List<Connection>, maxMin: Int = MAX_WALK_TO_STOP_MIN): List<Connection> =
-    list.filter { it.walkBeforeMin <= maxMin }.ifEmpty { list }
+    list.filter { it.longestWalkMin <= maxMin }.ifEmpty { list }
 
 /** Un changement de bus doit faire arriver au moins autant de minutes plus tôt. */
 const val MIN_GAIN_PER_CHANGE_MIN = 5

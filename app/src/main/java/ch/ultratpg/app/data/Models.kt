@@ -131,6 +131,8 @@ data class Connection(
     val firstRide: Leg.Ride? get() = rides.firstOrNull()
     /** Minutes de marche avant de monter dans le premier véhicule. */
     val walkBeforeMin: Int get() = (legs.firstOrNull() as? Leg.Walk)?.minutes ?: 0
+    /** La plus longue marche du trajet : avant, entre deux bus ou à l'arrivée. */
+    val longestWalkMin: Int get() = legs.filterIsInstance<Leg.Walk>().maxOfOrNull { it.minutes } ?: 0
 }
 
 /**
