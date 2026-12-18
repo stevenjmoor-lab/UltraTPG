@@ -46,7 +46,8 @@ class FeatureLogicTest {
 
     @Test fun widgetRowsFitHeight() {
         assertEquals(1, WidgetRenderer.rowsFor(80))
-        assertEquals(3, WidgetRenderer.rowsFor(150))
+        assertEquals(2, WidgetRenderer.rowsFor(150))
+        assertEquals(4, WidgetRenderer.rowsFor(210))
         assertEquals(5, WidgetRenderer.rowsFor(400))
     }
 }
