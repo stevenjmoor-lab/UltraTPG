@@ -8,6 +8,8 @@ data class Station(
     val lat: Double? = null,
     val lon: Double? = null,
     val distanceM: Int? = null,
+    /** true = adresse ou lieu (pas d'id d'arrêt). */
+    val isAddress: Boolean = false,
 )
 
 /** Type de véhicule, déduit du categoryCode de l'API. */

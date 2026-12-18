@@ -83,18 +83,25 @@ fun MapLibreView(
     AndroidView(factory = { mapView }, modifier = modifier)
 }
 
-/** Pastille ronde colorée (arrêt, véhicule, position…). */
+/**
+ * Pastille ronde colorée (arrêt, véhicule, position…).
+ * MapLibre accroche les icônes de marqueur par leur bas (comme une punaise) :
+ * on dessine donc le rond dans la moitié haute d'une image deux fois plus haute,
+ * pour que son CENTRE tombe exactement sur la coordonnée.
+ */
 fun dotIcon(context: android.content.Context, color: Int, sizeDp: Int = 16, ring: Boolean = true): Icon {
     val density = context.resources.displayMetrics.density
     val px = (sizeDp * density).toInt().coerceAtLeast(8)
-    val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+    val bmp = Bitmap.createBitmap(px, px * 2, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    val cx = px / 2f
+    val cy = px / 2f
     if (ring) {
         p.color = android.graphics.Color.WHITE
-        c.drawCircle(px / 2f, px / 2f, px / 2f, p)
+        c.drawCircle(cx, cy, px / 2f, p)
     }
     p.color = color
-    c.drawCircle(px / 2f, px / 2f, px / 2f - (if (ring) 2.5f * density else 0f), p)
+    c.drawCircle(cx, cy, px / 2f - (if (ring) 2.5f * density else 0f), p)
     return IconFactory.getInstance(context).fromBitmap(bmp)
 }

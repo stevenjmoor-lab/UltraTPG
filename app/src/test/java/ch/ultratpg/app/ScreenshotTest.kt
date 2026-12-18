@@ -17,6 +17,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.activity.ComponentActivity
 import android.graphics.Canvas
@@ -28,6 +32,7 @@ import ch.ultratpg.app.data.prefs.SmartTrip
 import ch.ultratpg.app.ui.TripDest
 import ch.ultratpg.app.ui.board.StationBoardScreen
 import ch.ultratpg.app.ui.components.LocalMapsEnabled
+import ch.ultratpg.app.ui.components.StationSearchDialog
 import ch.ultratpg.app.ui.favorites.FavoritesScreen
 import ch.ultratpg.app.ui.plan.ConnectionCard
 import ch.ultratpg.app.ui.smart.SmartTripEditScreen
@@ -147,6 +152,18 @@ class ScreenshotTest {
         show { FavoritesScreen({ _, _ -> }, {}, {}, {}) }
         waitFor(25_000) { has("D'après ton horaire") }
         save("4-favoris")
+    }
+
+    /** Régression : taper une adresse faisait planter l'app (clés en double dans la liste). */
+    @Test fun searchAddress() {
+        var picked: String? = null
+        show { StationSearchDialog(title = "Adresse ou lieu", addresses = true, onDismiss = {}, onPick = { picked = it.name }) }
+        waitFor(5_000) { has("Adresse ou lieu") }
+        rule.onNode(hasSetTextAction()).performTextInput("plainpalais")
+        waitFor(20_000) { has("Genève, Plainpalais") && has("Adresse") }
+        save("6-recherche-adresse")
+        rule.onAllNodes(hasText("Rond-Point de Plainpalais", substring = true)).onFirst().performClick()
+        waitFor(2_000) { picked != null }
     }
 
     @Test fun smartEdit() {

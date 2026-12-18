@@ -162,7 +162,7 @@ fun StationBoardScreen(
                         state.error?.let { err ->
                             item { Text("⚠ $err — données peut-être pas à jour", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
                         }
-                        items(shown, key = { "${it.tripId}-${it.scheduled}-${it.line.label}" }) { dep ->
+                        items(shown) { dep ->
                             DepartureRow(dep, now, onClick = dep.tripId?.let { id ->
                                 { onOpenTrip(TripDest(id, dep.tripDate, dep.line.label, dep.destination, stationId)) }
                             })

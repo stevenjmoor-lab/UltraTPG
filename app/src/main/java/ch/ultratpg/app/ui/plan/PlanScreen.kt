@@ -197,7 +197,7 @@ fun PlanScreen(initialFromId: String?, initialFromName: String?, onOpenTrip: (Tr
                 state.error != null -> MessageBox(state.error!!, actionLabel = "Réessayer", onAction = { vm.search(true) })
                 state.results.isNullOrEmpty() -> MessageBox("Aucun itinéraire trouvé")
                 else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(state.results!!, key = { it.departure.toString() + it.legs.size + it.arrival }) { c ->
+                    items(state.results!!) { c ->
                         ConnectionCard(c, now, onOpenTrip)
                     }
                 }

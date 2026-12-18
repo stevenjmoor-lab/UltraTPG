@@ -30,6 +30,8 @@ Tes lieux et tes favoris restent sur ton téléphone, ils ne sont envoyés nulle
 
 - [transport.opendata.ch](https://transport.opendata.ch/docs.html) : départs, courses et itinéraires
   avec le temps réel de la plateforme nationale (opentransportdata.swiss). Gratuit, sans clé.
+- [opendata.tpg.ch](https://opendata.tpg.ch/explore/dataset/arrets/) : la liste officielle des arrêts TPG,
+  embarquée dans l'app (`app/src/main/assets/tpg_stops.json`, régénérée avec `tools/build_stops.py`).
 - Fond de carte : [OpenFreeMap](https://openfreemap.org) / © contributeurs OpenStreetMap, via MapLibre.
 
 ⚠️ La position GPS réelle des véhicules n'est pas publique en Suisse. La position affichée est

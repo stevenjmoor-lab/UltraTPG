@@ -5,6 +5,8 @@ import ch.ultratpg.app.data.api.JourneyDto
 import ch.ultratpg.app.data.api.LocationDto
 import ch.ultratpg.app.data.api.StopDto
 import ch.ultratpg.app.data.api.TransportApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
@@ -35,15 +37,56 @@ class TransitRepository(private val api: TransportApi = TransportApi.create()) {
             api.locationsByQuery(query).stations.mapNotNull { it.toStation() }
         }
 
-    /** Adresses + lieux + arrêts, pour définir Maison / Travail. */
+    /**
+     * Adresses + arrêts, pour l'itinéraire et pour définir Maison / Travail.
+     * Deux recherches en parallèle (adresses et arrêts), fusionnées, Genève d'abord.
+     */
     suspend fun searchAnyLocation(query: String): List<Station> =
         cached("a:${query.lowercase(Locale.ROOT)}", 10 * 60_000L, false) {
-            api.locationsByQuery(query, type = "all").stations.mapNotNull { loc ->
-                val c = loc.coordinate
-                if (loc.name == null || c?.x == null || c.y == null) null
-                else Station(id = loc.id ?: "", name = loc.name, lat = c.x, lon = c.y)
+            coroutineScope {
+                val addr = async { runCatching { api.locationsByQuery(query, type = "address").stations }.getOrNull() }
+                val stop = async { runCatching { api.locationsByQuery(query, type = "station").stations }.getOrNull() }
+                val a = addr.await()
+                val st = stop.await()
+                if (a == null && st == null) {
+                    // Les deux ont échoué : on relance une fois pour remonter la vraie erreur.
+                    api.locationsByQuery(query, type = "address")
+                }
+                val addresses = a.orEmpty().mapNotNull { it.toPlace(isAddress = true) }
+                val stations = st.orEmpty().mapNotNull { it.toPlace(isAddress = false) }
+                // Un numéro dans la recherche = on cherche plutôt une adresse.
+                val merged = if (query.any { it.isDigit() }) addresses + stations else stations + addresses
+                // Genève d'abord, puis les noms qui contiennent le plus de mots recherchés.
+                val words = normalize(query).split(' ').filter { it.length >= 2 }
+                merged.sortedWith(
+                    compareByDescending<Station> { nearGeneva(it) }
+                        .thenByDescending { st -> val n = normalize(st.name); words.count { it in n } }
+                ).distinctBy { "${it.name}|${"%.4f".format(Locale.ROOT, it.lat ?: 0.0)}|${"%.4f".format(Locale.ROOT, it.lon ?: 0.0)}" }
+                    .take(20)
             }
         }
+
+    private fun LocationDto.toPlace(isAddress: Boolean): Station? {
+        val n = name ?: return null
+        val c = coordinate ?: return null
+        val lat = c.x ?: return null
+        val lon = c.y ?: return null
+        return Station(id = if (isAddress) "" else (id ?: ""), name = frenchName(n), lat = lat, lon = lon, isAddress = isAddress)
+    }
+
+    /** L'API renvoie parfois les noms en allemand ("Genf, Rue de Lausanne 107"). */
+    private fun frenchName(n: String) = n.replace(Regex("^Genf\\b"), "Genève")
+
+    private fun normalize(t: String): String =
+        java.text.Normalizer.normalize(t.lowercase(Locale.ROOT), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9 ]"), " ")
+
+    private fun nearGeneva(s: Station): Boolean {
+        val lat = s.lat ?: return false
+        val lon = s.lon ?: return false
+        // ~ canton de Genève et France voisine
+        return lat in 46.10..46.33 && lon in 5.93..6.32
+    }
 
     suspend fun stationsNear(lat: Double, lon: Double): List<Station> {
         // Arrondi ~100 m pour profiter du cache quand on bouge peu.

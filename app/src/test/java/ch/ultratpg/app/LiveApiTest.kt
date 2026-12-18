@@ -38,4 +38,19 @@ class LiveApiTest {
         conns.take(3).forEach { c -> println("  ${c.departure} → ${c.arrival} (${c.durationMin} min) ${c.legs}") }
         assertTrue(conns.isNotEmpty())
     }
+
+    @Test fun addressSearch() = runBlocking {
+        for (q in listOf("rue de lausanne 107", "plainpalais", "chemin des crêts")) {
+            val res = repo.searchAnyLocation(q)
+            println("« $q » → ${res.take(5).map { (if (it.isAddress) "📍" else "🚏") + it.name }}")
+            assertTrue(res.isNotEmpty())
+            // Le premier résultat doit être à Genève, et en français
+            assertTrue(res.first().lat!! in 46.10..46.33)
+            assertTrue(res.none { it.name.startsWith("Genf") })
+        }
+        // La vraie adresse doit passer devant les arrêts sans rapport
+        assertTrue(repo.searchAnyLocation("chemin des crêts").first().name.contains("Crêts"))
+        run {
+        }
+    }
 }

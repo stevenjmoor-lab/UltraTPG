@@ -107,7 +107,9 @@ class NearbyViewModel(app: Application) : AndroidViewModel(app) {
                 _state.value = _state.value.copy(loading = false, refreshing = false, error = "Position indisponible. Le GPS est-il activé ?")
                 return
             }
-            val stations = AppGraph.repository.stationsNear(here.lat, here.lon).take(6)
+            val stations = AppGraph.stops.nearest(here, n = 6).ifEmpty {
+                AppGraph.repository.stationsNear(here.lat, here.lon).take(6)
+            }
             val withDeps = coroutineScope {
                 stations.map { st ->
                     async {
@@ -186,7 +188,7 @@ fun NearbyScreen(onOpenStation: (String, String) -> Unit, onOpenTrip: (TripDest)
                         if (state.error == null && state.stations.isEmpty()) {
                             item { MessageBox("Aucun arrêt à proximité", icon = Icons.Filled.Place) }
                         }
-                        items(state.stations, key = { it.station.id }) { ns ->
+                        items(state.stations) { ns ->
                             StationCard(ns, now, onOpenStation, onOpenTrip)
                         }
                     }

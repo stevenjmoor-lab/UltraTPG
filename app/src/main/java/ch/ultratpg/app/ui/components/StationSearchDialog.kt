@@ -14,8 +14,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -64,7 +65,6 @@ fun StationSearchDialog(
     val favorites by AppGraph.store.favorites.collectAsState(initial = emptyList())
     val focus = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(query) {
         error = null
         if (query.trim().length < 2) {
@@ -83,6 +83,12 @@ fun StationSearchDialog(
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            // Le focus se demande DANS la fenêtre du dialogue, une fois le champ affiché
+            // (sinon : « FocusRequester is not initialized » → crash).
+            LaunchedEffect(Unit) {
+                delay(100)
+                runCatching { focus.requestFocus() }
+            }
             Column(Modifier.fillMaxSize().imePadding()) {
                 Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
@@ -106,13 +112,18 @@ fun StationSearchDialog(
                         }
                     }
                     if (query.isBlank() && !addresses) {
-                        items(favorites, key = { "fav" + it.id }) { f ->
+                        items(favorites) { f ->
                             PickRow(Icons.Filled.Star, f.name, "Favori") { onPick(Station(f.id, f.name, f.lat, f.lon)) }
                         }
                     }
                     error?.let { item { MessageBox(it) } }
-                    items(results, key = { it.id + it.name }) { s ->
-                        PickRow(Icons.Filled.Place, s.name, null) { onPick(s) }
+                    // Pas de clé : deux adresses peuvent avoir le même nom (sinon crash de la liste).
+                    items(results) { s ->
+                        PickRow(
+                            if (s.isAddress) Icons.Filled.Home else Icons.Filled.DirectionsBus,
+                            s.name,
+                            if (s.isAddress) "Adresse" else "Arrêt",
+                        ) { onPick(s) }
                     }
                 }
             }

@@ -1,6 +1,7 @@
 package ch.ultratpg.app
 
 import android.content.Context
+import ch.ultratpg.app.data.StopIndex
 import ch.ultratpg.app.data.TransitRepository
 import ch.ultratpg.app.data.prefs.UserStore
 
@@ -10,10 +11,13 @@ object AppGraph {
         private set
     lateinit var store: UserStore
         private set
+    lateinit var stops: StopIndex
+        private set
 
     fun init(context: Context) {
         if (::repository.isInitialized) return
         repository = TransitRepository()
         store = UserStore(context.applicationContext)
+        stops = StopIndex(context.applicationContext)
     }
 }

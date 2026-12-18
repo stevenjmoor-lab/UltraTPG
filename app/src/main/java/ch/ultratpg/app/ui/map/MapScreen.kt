@@ -80,12 +80,13 @@ fun MapScreen(onOpenStation: (String, String) -> Unit) {
             map = m
             m.addOnCameraIdleListener {
                 val pos = m.cameraPosition
-                val target = pos.target ?: return@addOnCameraIdleListener
-                zoomHint = pos.zoom < 14.0
-                if (pos.zoom < 14.0) return@addOnCameraIdleListener
+                zoomHint = pos.zoom < 13.5
+                if (pos.zoom < 13.5) return@addOnCameraIdleListener
+                val b = m.projection.visibleRegion.latLngBounds
                 scope.launch {
-                    runCatching { AppGraph.repository.stationsNear(target.latitude, target.longitude) }
-                        .onSuccess { found -> stations = (stations + found).distinctBy { it.id }.takeLast(150) }
+                    // Tous les arrêts TPG visibles à l'écran (liste embarquée, sans réseau).
+                    val visible = AppGraph.stops.inBounds(b.latitudeSouth, b.longitudeWest, b.latitudeNorth, b.longitudeEast)
+                    stations = (stations + visible).distinctBy { it.id }
                 }
             }
             m.setOnMarkerClickListener { marker ->
