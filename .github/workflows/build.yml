@@ -1,0 +1,44 @@
+name: Build APK
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Upload APK (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: UltraTPG-apk
+          path: app/build/outputs/apk/release/app-release.apk
+
+      # Publie l'APK dans « Releases » pour le télécharger facilement depuis le téléphone.
+      - name: Publish release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: UltraTPG build ${{ github.run_number }} (${{ github.ref_name }})
+          prerelease: ${{ github.ref_name != 'main' }}
+          files: app/build/outputs/apk/release/app-release.apk
+          body: |
+            APK compilé automatiquement depuis `${{ github.ref_name }}` (${{ github.sha }}).
+            Sur ton téléphone : télécharge `app-release.apk`, ouvre-le et autorise l'installation.
