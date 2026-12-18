@@ -2,4 +2,5 @@
     <string name="app_name">UltraTPG</string>
     <string name="channel_smart_name">Trajets intelligents</string>
     <string name="channel_smart_desc">Tes prochains départs maison ↔ travail</string>
+    <string name="widget_desc">Prochains départs de tes arrêts favoris (ou de ton trajet intelligent en cours)</string>
 </resources>

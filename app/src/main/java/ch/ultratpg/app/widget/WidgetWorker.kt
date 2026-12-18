@@ -1,0 +1,101 @@
+package ch.ultratpg.app.widget
+
+import android.appwidget.AppWidgetManager
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import ch.ultratpg.app.AppGraph
+import ch.ultratpg.app.data.TimeUtils
+import ch.ultratpg.app.location.LocationHelper
+import ch.ultratpg.app.smart.SmartTripEngine
+import ch.ultratpg.app.ui.components.friendlyError
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.util.concurrent.TimeUnit
+
+/** Met à jour tous les widgets : au besoin (tap, favoris modifiés) et toutes les 15 min. */
+class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+
+    override suspend fun doWork(): Result {
+        val ctx = applicationContext
+        val ids = DeparturesWidget.widgetIds(ctx)
+        if (ids.isEmpty()) return Result.success()
+        AppGraph.init(ctx)
+        val manager = AppWidgetManager.getInstance(ctx)
+        val updated = TimeUtils.hhmm(Instant.now())
+
+        // 1. Un trajet intelligent en cours ? Il passe avant les favoris.
+        val suggestion = runCatching { activeSuggestion(ctx) }.getOrNull()
+        val favorites = AppGraph.store.snapshotFavorites()
+
+        for (id in ids) {
+            val content = try {
+                when {
+                    suggestion != null -> WidgetContent.forSuggestion(suggestion, updated)
+                    favorites.isEmpty() -> WidgetContent.NO_FAVORITES
+                    else -> {
+                        val idx = DeparturesWidget.favoriteIndex(ctx, id).mod(favorites.size)
+                        val fav = favorites[idx]
+                        val deps = AppGraph.repository.departures(fav.id, force = false)
+                            .filter { it.expected.isAfter(Instant.now().minusSeconds(30)) }
+                        WidgetContent.forStation(fav.name, fav.id, deps, idx, favorites.size, updated)
+                    }
+                }
+            } catch (e: Exception) {
+                WidgetContent(title = "UltraTPG", subtitle = "màj impossible · $updated", empty = friendlyError(e) + " — touche ↻ pour réessayer")
+            }
+            val h = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180)
+            manager.updateAppWidget(id, WidgetRenderer.render(ctx, id, content, WidgetRenderer.rowsFor(h)))
+        }
+        return Result.success()
+    }
+
+    private suspend fun activeSuggestion(ctx: Context) = run {
+        val store = AppGraph.store
+        val now = ZonedDateTime.now(TimeUtils.ZONE)
+        val active = SmartTripEngine.activeTrips(store.snapshotTrips(), now)
+            .filterNot { store.isDismissedToday(it.id, now.toLocalDate()) }
+        if (active.isEmpty()) return@run null
+        val places = store.snapshotPlaces().associateBy { it.id }
+        val here = if (active.any { it.checkLocation } && LocationHelper.hasBackgroundLocation(ctx)) LocationHelper.current(ctx) else null
+        val (trip, confirmed) = SmartTripEngine.matchLocation(active, places, here).firstOrNull() ?: return@run null
+        SmartTripEngine.buildSuggestion(AppGraph.repository, trip, places, confirmed, force = false)
+    }
+
+    companion object {
+        private const val PERIODIC = "widget_periodic"
+        private const val NOW = "widget_now"
+
+        fun refreshNow(ctx: Context) {
+            // Pas de travail « expedited » : avant Android 12 il exigerait une notif de service.
+            val req = OneTimeWorkRequestBuilder<WidgetWorker>().build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, req)
+        }
+
+        fun schedulePeriodic(ctx: Context) {
+            val req = PeriodicWorkRequestBuilder<WidgetWorker>(15, TimeUnit.MINUTES)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, req)
+        }
+
+        fun cancel(ctx: Context) {
+            WorkManager.getInstance(ctx).cancelUniqueWork(PERIODIC)
+        }
+
+        /** Appelé au démarrage de l'app : relance le rafraîchissement si des widgets existent. */
+        fun ensureScheduled(ctx: Context) {
+            if (DeparturesWidget.widgetIds(ctx).isNotEmpty()) {
+                schedulePeriodic(ctx)
+                refreshNow(ctx)
+            }
+        }
+    }
+}

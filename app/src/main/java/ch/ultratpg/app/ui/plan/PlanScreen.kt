@@ -58,6 +58,7 @@ import ch.ultratpg.app.data.Leg
 import ch.ultratpg.app.data.TimeUtils
 import ch.ultratpg.app.data.TransitRepository
 import ch.ultratpg.app.location.LocationHelper
+import ch.ultratpg.app.ui.PlanDest
 import ch.ultratpg.app.ui.TripDest
 import ch.ultratpg.app.ui.components.CenteredLoading
 import ch.ultratpg.app.ui.components.DelayLabel
@@ -122,15 +123,19 @@ class PlanViewModel(app: Application) : AndroidViewModel(app) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlanScreen(initialFromId: String?, initialFromName: String?, onOpenTrip: (TripDest) -> Unit) {
+fun PlanScreen(request: PlanDest, onOpenTrip: (TripDest) -> Unit) {
     val vm: PlanViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf<String?>(null) } // "from" | "to"
     var timeDialog by remember { mutableStateOf(false) }
     val now = rememberNow()
 
-    LaunchedEffect(initialFromId) {
-        if (initialFromId != null && initialFromName != null) vm.setFrom(Endpoint(initialFromName, initialFromId))
+    LaunchedEffect(request) {
+        if (request.fromId != null && request.fromName != null) vm.setFrom(Endpoint(request.fromName, request.fromId))
+        if (request.toName != null && request.toLat != null && request.toLon != null) {
+            vm.setTo(Endpoint(request.toName, TransitRepository.coord(request.toLat, request.toLon)))
+        }
+        if (request.fromHere) vm.useMyLocation(asFrom = true)
     }
 
     picking?.let { which ->

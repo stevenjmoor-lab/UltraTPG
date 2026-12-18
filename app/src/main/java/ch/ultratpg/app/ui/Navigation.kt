@@ -33,13 +33,22 @@ import ch.ultratpg.app.ui.nearby.NearbyScreen
 import ch.ultratpg.app.ui.plan.PlanScreen
 import ch.ultratpg.app.ui.smart.PlacesScreen
 import ch.ultratpg.app.ui.smart.SmartTripEditScreen
+import ch.ultratpg.app.ui.timetable.TimetableScreen
 import ch.ultratpg.app.ui.trip.TripScreen
 import kotlinx.serialization.Serializable
 
 // ---- Destinations (navigation typée) ---------------------------------------
 @Serializable object NearbyDest
 @Serializable object MapDest
-@Serializable data class PlanDest(val fromId: String? = null, val fromName: String? = null)
+@Serializable data class PlanDest(
+    val fromId: String? = null,
+    val fromName: String? = null,
+    /** Partir de ma position actuelle. */
+    val fromHere: Boolean = false,
+    val toName: String? = null,
+    val toLat: Double? = null,
+    val toLon: Double? = null,
+)
 @Serializable object FavoritesDest
 @Serializable data class BoardDest(val id: String, val name: String)
 @Serializable data class TripDest(
@@ -51,6 +60,13 @@ import kotlinx.serialization.Serializable
 )
 @Serializable data class SmartTripEditDest(val tripId: String? = null)
 @Serializable object PlacesDest
+@Serializable data class TimetableDest(
+    val stationId: String,
+    val stationName: String,
+    val line: String,
+    val mode: String? = null,
+    val destination: String? = null,
+)
 
 private data class Tab(val label: String, val icon: ImageVector, val route: Any)
 
@@ -62,7 +78,12 @@ private val tabs = listOf(
 )
 
 @Composable
-fun UltraTpgNavHost(requestedTab: String?, onTabHandled: () -> Unit) {
+fun UltraTpgNavHost(
+    requestedTab: String?,
+    onTabHandled: () -> Unit,
+    requestedStation: Pair<String, String>? = null,
+    onStationHandled: () -> Unit = {},
+) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val current = backStack?.destination
@@ -80,6 +101,19 @@ fun UltraTpgNavHost(requestedTab: String?, onTabHandled: () -> Unit) {
             selectTab(FavoritesDest)
             onTabHandled()
         }
+    }
+
+    // Ouverture depuis le widget : directement le tableau de l'arrêt.
+    LaunchedEffect(requestedStation) {
+        requestedStation?.let { (id, name) ->
+            nav.navigate(BoardDest(id, name)) { launchSingleTop = true }
+            onStationHandled()
+        }
+    }
+
+    fun planTo(dest: PlanDest) = nav.navigate(dest) {
+        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
     }
 
     val isTabRoot = tabs.any { t -> current?.hierarchy?.any { it.hasRoute(t.route::class) } == true }
@@ -108,6 +142,9 @@ fun UltraTpgNavHost(requestedTab: String?, onTabHandled: () -> Unit) {
                 NearbyScreen(
                     onOpenStation = { id, name -> nav.navigate(BoardDest(id, name)) },
                     onOpenTrip = { nav.navigate(it) },
+                    onOpenTimetable = { nav.navigate(it) },
+                    onGoToPlace = { p -> planTo(PlanDest(fromHere = true, toName = "${p.emoji} ${p.name}", toLat = p.lat, toLon = p.lon)) },
+                    onOpenPlaces = { nav.navigate(PlacesDest) },
                 )
             }
             composable<MapDest> {
@@ -115,7 +152,7 @@ fun UltraTpgNavHost(requestedTab: String?, onTabHandled: () -> Unit) {
             }
             composable<PlanDest> { entry ->
                 val r = entry.toRoute<PlanDest>()
-                PlanScreen(initialFromId = r.fromId, initialFromName = r.fromName, onOpenTrip = { nav.navigate(it) })
+                PlanScreen(request = r, onOpenTrip = { nav.navigate(it) })
             }
             composable<FavoritesDest> {
                 FavoritesScreen(
@@ -132,12 +169,8 @@ fun UltraTpgNavHost(requestedTab: String?, onTabHandled: () -> Unit) {
                     stationName = r.name,
                     onBack = { nav.popBackStack() },
                     onOpenTrip = { nav.navigate(it) },
-                    onPlanFromHere = {
-                        nav.navigate(PlanDest(r.id, r.name)) {
-                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                        }
-                    },
+                    onPlanFromHere = { planTo(PlanDest(r.id, r.name)) },
+                    onOpenTimetable = { nav.navigate(it) },
                 )
             }
             composable<TripDest> { entry ->
@@ -151,6 +184,10 @@ fun UltraTpgNavHost(requestedTab: String?, onTabHandled: () -> Unit) {
                     onBack = { nav.popBackStack() },
                     onOpenPlaces = { nav.navigate(PlacesDest) },
                 )
+            }
+            composable<TimetableDest> { entry ->
+                val r = entry.toRoute<TimetableDest>()
+                TimetableScreen(r.stationId, r.stationName, r.line, r.mode, r.destination, onBack = { nav.popBackStack() })
             }
             composable<PlacesDest> {
                 PlacesScreen(onBack = { nav.popBackStack() })

@@ -53,4 +53,29 @@ class LiveApiTest {
         run {
         }
     }
+
+    /** Fiche horaire : toute la journée, plusieurs appels enchaînés (Bel-Air = arrêt très chargé). */
+    @Test fun timetableCoversWholeDay() = runBlocking {
+        val date = java.time.LocalDate.now(ch.ultratpg.app.data.TimeUtils.ZONE).plusDays(1)
+        val t0 = System.currentTimeMillis()
+        val deps = repo.timetable("8587387", "12", date)
+        val hours = deps.map { it.scheduled.atZone(ch.ultratpg.app.data.TimeUtils.ZONE).hour }
+        println("Tram 12 à Bel-Air le $date : ${deps.size} passages en ${System.currentTimeMillis() - t0} ms, " +
+            "premier ${deps.firstOrNull()?.scheduled}, dernier ${deps.lastOrNull()?.scheduled}, destinations ${deps.map { it.destination }.toSet()}")
+        assertTrue("assez de passages", deps.size > 100)
+        assertTrue("que la ligne 12", deps.all { it.line.label == "12" })
+        assertTrue("tôt le matin", hours.contains(6))
+        assertTrue("tard le soir", hours.contains(23) || hours.contains(0))
+        assertTrue("pas de doublons", deps.distinctBy { it.destination to it.scheduled }.size == deps.size)
+    }
+
+    /** Le filtre de champs doit garder tout ce qu'on utilise (course, ligne, mode, temps réel). */
+    @Test fun lightStationboardKeepsFields() = runBlocking {
+        val deps = repo.departures("8587387")
+        assertTrue(deps.isNotEmpty())
+        assertTrue("trip id", deps.count { it.tripId != null } > deps.size / 2)
+        assertTrue("mode", deps.any { it.line.mode == ch.ultratpg.app.data.Mode.TRAM })
+        assertTrue("destination", deps.all { it.destination.isNotBlank() })
+        println("Temps réel sur ${deps.count { it.hasRealtime }}/${deps.size} départs")
+    }
 }

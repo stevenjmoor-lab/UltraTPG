@@ -43,7 +43,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import ch.ultratpg.app.AppGraph
 import ch.ultratpg.app.data.Departure
 import ch.ultratpg.app.data.prefs.FavoriteStation
+import ch.ultratpg.app.ui.TimetableDest
 import ch.ultratpg.app.ui.TripDest
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import ch.ultratpg.app.ui.components.CenteredLoading
 import ch.ultratpg.app.ui.components.DepartureRow
 import ch.ultratpg.app.ui.components.LineBadge
@@ -100,6 +105,7 @@ fun StationBoardScreen(
     onBack: () -> Unit,
     onOpenTrip: (TripDest) -> Unit,
     onPlanFromHere: () -> Unit,
+    onOpenTimetable: (TimetableDest) -> Unit = {},
 ) {
     val vm: StationBoardViewModel = viewModel(key = "board-$stationId") { StationBoardViewModel(stationId) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -149,6 +155,19 @@ fun StationBoardScreen(
                             label = { LineBadge(line) },
                         )
                     }
+                }
+            }
+            lineFilter?.let { lf ->
+                val line = lines.firstOrNull { it.label == lf }
+                // Destination la plus fréquente parmi les prochains départs = direction par défaut.
+                val dest = shown.groupingBy { it.destination }.eachCount().maxByOrNull { it.value }?.key
+                TextButton(
+                    onClick = { onOpenTimetable(TimetableDest(stationId, stationName, lf, line?.mode?.name, dest)) },
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                ) {
+                    Icon(Icons.Filled.Schedule, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Fiche horaire de la ligne $lf (toute la journée)")
                 }
             }
             PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = { vm.refresh() }, modifier = Modifier.fillMaxSize()) {

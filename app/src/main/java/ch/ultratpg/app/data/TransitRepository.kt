@@ -10,6 +10,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -102,6 +103,35 @@ class TransitRepository(private val api: TransportApi = TransportApi.create()) {
             val stationName = res.station?.name ?: ""
             res.stationboard.mapNotNull { it.toDeparture(stationId, stationName) }
                 .sortedBy { it.expected }
+        }
+
+    /**
+     * Fiche horaire : tous les passages d'une ligne à un arrêt pour une journée
+     * (de 4 h au lendemain 3 h). L'API ne renvoie qu'environ 400 départs par appel
+     * (≈ 3 h à Bel-Air) : on enchaîne les appels jusqu'à couvrir la journée.
+     */
+    suspend fun timetable(stationId: String, line: String, date: LocalDate, force: Boolean = false): List<Departure> =
+        cached("tt:$stationId:$line:$date", 60 * 60_000L, force) {
+            val zone = TimeUtils.ZONE
+            val end = date.plusDays(1).atTime(3, 0).atZone(zone).toInstant()
+            var from = date.atTime(4, 0).atZone(zone).toInstant()
+            val seen = HashSet<String>()
+            val out = ArrayList<Departure>()
+            repeat(12) {
+                if (from >= end) return@repeat
+                val dt = DATETIME.format(from.atZone(zone))
+                val res = api.stationboard(stationId, limit = 400, showCancelled = 0, datetime = dt)
+                val name = res.station?.name ?: ""
+                val all = res.stationboard.mapNotNull { it.toDeparture(stationId, name) }
+                if (all.isEmpty()) return@cached out.sortedBy { it.scheduled }
+                all.filter { it.line.label == line && it.scheduled < end }
+                    .forEach { if (seen.add("${it.destination}|${it.scheduled}")) out += it }
+                val last = all.maxOf { it.scheduled }
+                // Plus d'avancée possible (arrêt sans départ après) : on s'arrête.
+                if (last <= from) return@cached out.sortedBy { it.scheduled }
+                from = last
+            }
+            out.sortedBy { it.scheduled }
         }
 
     suspend fun trip(tripId: String, date: String?, force: Boolean = false): TripDetail? =
@@ -250,6 +280,7 @@ class TransitRepository(private val api: TransportApi = TransportApi.create()) {
     companion object {
         private val DATE: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
         private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+        private val DATETIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
         fun coord(lat: Double, lon: Double): String = "%.6f,%.6f".format(Locale.ROOT, lat, lon)
     }

@@ -38,6 +38,13 @@ import ch.ultratpg.app.ui.plan.ConnectionCard
 import ch.ultratpg.app.ui.smart.SmartTripEditScreen
 import ch.ultratpg.app.ui.theme.UltraTpgTheme
 import ch.ultratpg.app.ui.trip.TripScreen
+import ch.ultratpg.app.ui.timetable.TimetableScreen
+import ch.ultratpg.app.ui.nearby.LineCard
+import ch.ultratpg.app.ui.nearby.NearbyStation
+import ch.ultratpg.app.ui.nearby.groupByLine
+import ch.ultratpg.app.widget.WidgetContent
+import ch.ultratpg.app.widget.WidgetRenderer
+import ch.ultratpg.app.data.TimeUtils
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -174,5 +181,55 @@ class ScreenshotTest {
         show { SmartTripEditScreen(null, {}, {}) }
         waitFor(5_000) { has("Travail") }
         save("5-trajet-intelligent")
+    }
+
+    @Test fun nearbyLines() {
+        val here = ch.ultratpg.app.location.LatLon(46.1983, 6.1423) // Plainpalais
+        val groups = runBlocking {
+            val stations = AppGraph.stops.nearest(here, n = 8).map { st ->
+                NearbyStation(st, runCatching { repo.departures(st.id) }.getOrDefault(emptyList()))
+            }
+            groupByLine(stations)
+        }
+        show {
+            Scaffold(topBar = { TopAppBar(title = { Text("Lignes proches") }) }) { p ->
+                LazyColumn(Modifier.padding(p).fillMaxSize()) {
+                    items(groups) { LineCard(it, Instant.now(), {}, {}) }
+                }
+            }
+        }
+        waitFor(5_000) { has("Lignes proches") }
+        save("7-lignes-proches")
+    }
+
+    @Test fun timetable() {
+        show { TimetableScreen("8587387", "Genève, Bel-Air", "12", "TRAM", null, {}) }
+        waitFor(60_000) { has("Toutes") }
+        save("8-fiche-horaire")
+    }
+
+    @Test fun widget() {
+        val deps = runBlocking { repo.departures("8587387") }
+        val content = WidgetContent.forStation("Genève, Bel-Air", "8587387", deps, 0, 3, TimeUtils.hhmm(Instant.now()))
+        show { Text("") }
+        waitFor(2_000) { true }
+        val act = rule.activity
+        val dm = act.resources.displayMetrics.density
+        val frame = android.widget.FrameLayout(act)
+        rule.runOnUiThread {
+            val v = WidgetRenderer.render(act, 1, content, WidgetRenderer.rowsFor(200)).apply(act, frame)
+            frame.addView(v)
+            val w = (360 * dm).toInt(); val h = (200 * dm).toInt()
+            frame.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY))
+            frame.layout(0, 0, w, h)
+            val pad = (16 * dm).toInt()
+            val bmp = Bitmap.createBitmap(w + 2 * pad, h + 2 * pad, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            c.drawColor(0xFF3B5B7A.toInt()) // « fond d'écran »
+            c.translate(pad.toFloat(), pad.toFloat())
+            frame.draw(c)
+            File(outDir, "9-widget.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
     }
 }

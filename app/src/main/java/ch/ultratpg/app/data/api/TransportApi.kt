@@ -29,6 +29,9 @@ interface TransportApi {
         @Query("id") id: String,
         @Query("limit") limit: Int = 30,
         @Query("showCancelled") showCancelled: Int = 1,
+        @Query("datetime") datetime: String? = null,
+        // Sans filtre, l'API renvoie tous les arrêts de chaque course (~4 Mo pour 400 départs).
+        @Query("fields[]") fields: List<String> = BOARD_FIELDS,
     ): StationboardResponse
 
     @GET("trip")
@@ -48,6 +51,18 @@ interface TransportApi {
     ): ConnectionsResponse
 
     companion object {
+        val BOARD_FIELDS = listOf(
+            "station",
+            "stationboard/stop",
+            "stationboard/name",
+            "stationboard/category",
+            "stationboard/categoryCode",
+            "stationboard/number",
+            "stationboard/to",
+            "stationboard/trip",
+            "stationboard/cancelled",
+        )
+
         private const val BASE_URL = "https://transport.opendata.ch/v1/"
 
         val json = Json {
@@ -64,7 +79,7 @@ interface TransportApi {
                 .addInterceptor { chain ->
                     chain.proceed(
                         chain.request().newBuilder()
-                            .header("User-Agent", "UltraTPG-Android/0.1")
+                            .header("User-Agent", "UltraTPG-Android/0.2")
                             .build()
                     )
                 }

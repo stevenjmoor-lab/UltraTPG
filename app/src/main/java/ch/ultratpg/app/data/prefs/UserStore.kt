@@ -2,6 +2,7 @@ package ch.ultratpg.app.data.prefs
 
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -86,6 +87,7 @@ class UserStore(private val context: Context) {
     private val PLACES = stringPreferencesKey("places")
     private val TRIPS = stringPreferencesKey("smart_trips")
     private val DISMISSED = stringPreferencesKey("dismissed")
+    private val NEARBY_LINES = booleanPreferencesKey("nearby_lines")
 
     private inline fun <reified T> Preferences.read(key: Preferences.Key<String>, default: T): T =
         this[key]?.let { runCatching { json.decodeFromString<T>(it) }.getOrNull() } ?: default
@@ -96,6 +98,13 @@ class UserStore(private val context: Context) {
         context.dataStore.data.map { it.read(PLACES, emptyList()) }
     val smartTrips: Flow<List<SmartTrip>> =
         context.dataStore.data.map { it.read(TRIPS, emptyList()) }
+
+    /** Onglet Proches : vue par lignes (true) ou par arrêts (false). */
+    val nearbyByLines: Flow<Boolean> = context.dataStore.data.map { it[NEARBY_LINES] ?: false }
+
+    suspend fun setNearbyByLines(v: Boolean) {
+        context.dataStore.edit { it[NEARBY_LINES] = v }
+    }
 
     suspend fun toggleFavorite(station: FavoriteStation) {
         context.dataStore.edit { p ->
@@ -164,4 +173,5 @@ class UserStore(private val context: Context) {
 
     suspend fun snapshotTrips(): List<SmartTrip> = smartTrips.first()
     suspend fun snapshotPlaces(): List<Place> = places.first()
+    suspend fun snapshotFavorites(): List<FavoriteStation> = favorites.first()
 }

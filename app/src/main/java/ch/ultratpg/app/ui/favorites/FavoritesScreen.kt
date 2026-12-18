@@ -1,5 +1,9 @@
 package ch.ultratpg.app.ui.favorites
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import androidx.compose.material.icons.filled.Widgets
+import ch.ultratpg.app.widget.DeparturesWidget
 import android.Manifest
 import android.app.Application
 import android.os.Build
@@ -158,7 +162,16 @@ fun FavoritesScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Favoris") },
-                actions = { TextButton(onClick = onOpenPlaces) { Icon(Icons.Filled.Home, null); Spacer(Modifier.width(6.dp)); Text("Mes lieux") } },
+                actions = {
+                    val ctx = LocalContext.current
+                    val wm = remember { AppWidgetManager.getInstance(ctx) }
+                    if (wm.isRequestPinAppWidgetSupported) {
+                        IconButton(onClick = {
+                            wm.requestPinAppWidget(ComponentName(ctx, DeparturesWidget::class.java), null, null)
+                        }) { Icon(Icons.Filled.Widgets, "Ajouter le widget à l'écran d'accueil") }
+                    }
+                    TextButton(onClick = onOpenPlaces) { Icon(Icons.Filled.Home, null); Spacer(Modifier.width(6.dp)); Text("Mes lieux") }
+                },
             )
         },
     ) { padding ->

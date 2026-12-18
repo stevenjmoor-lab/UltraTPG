@@ -5,6 +5,25 @@ import android.app.Application
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.style.TextOverflow
+import ch.ultratpg.app.data.TimeUtils
+import ch.ultratpg.app.data.prefs.Place
+import ch.ultratpg.app.ui.TimetableDest
+import ch.ultratpg.app.ui.components.DelayLabel
+import ch.ultratpg.app.ui.components.LineBadge
+import ch.ultratpg.app.ui.components.LiveDot
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -107,14 +126,14 @@ class NearbyViewModel(app: Application) : AndroidViewModel(app) {
                 _state.value = _state.value.copy(loading = false, refreshing = false, error = "Position indisponible. Le GPS est-il activé ?")
                 return
             }
-            val stations = AppGraph.stops.nearest(here, n = 6).ifEmpty {
-                AppGraph.repository.stationsNear(here.lat, here.lon).take(6)
+            val stations = AppGraph.stops.nearest(here, n = 8).ifEmpty {
+                AppGraph.repository.stationsNear(here.lat, here.lon).take(8)
             }
             val withDeps = coroutineScope {
                 stations.map { st ->
                     async {
                         try {
-                            NearbyStation(st, AppGraph.repository.departures(st.id, force).filter { !it.cancelled }.take(4))
+                            NearbyStation(st, AppGraph.repository.departures(st.id, force).filter { !it.cancelled })
                         } catch (e: Exception) {
                             NearbyStation(st, emptyList(), error = true)
                         }
@@ -130,9 +149,19 @@ class NearbyViewModel(app: Application) : AndroidViewModel(app) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NearbyScreen(onOpenStation: (String, String) -> Unit, onOpenTrip: (TripDest) -> Unit) {
+fun NearbyScreen(
+    onOpenStation: (String, String) -> Unit,
+    onOpenTrip: (TripDest) -> Unit,
+    onOpenTimetable: (TimetableDest) -> Unit,
+    onGoToPlace: (Place) -> Unit,
+    onOpenPlaces: () -> Unit,
+) {
     val vm: NearbyViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
+    val byLines by AppGraph.store.nearbyByLines.collectAsState(initial = false)
+    val places by AppGraph.store.places.collectAsState(initial = null)
+    val scope = rememberCoroutineScope()
+    val lineGroups = remember(state.stations) { groupByLine(state.stations) }
     val now = rememberNow()
     var searching by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -171,6 +200,40 @@ fun NearbyScreen(onOpenStation: (String, String) -> Unit, onOpenTrip: (TripDest)
                 }
             }
 
+            // Raccourcis : « Rentrer à la maison » en un tap, et la bascule Arrêts / Lignes.
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SingleChoiceSegmentedButtonRow {
+                    SegmentedButton(
+                        selected = !byLines,
+                        onClick = { scope.launch { AppGraph.store.setNearbyByLines(false) } },
+                        shape = SegmentedButtonDefaults.itemShape(0, 2),
+                        icon = {},
+                    ) { Text("Arrêts") }
+                    SegmentedButton(
+                        selected = byLines,
+                        onClick = { scope.launch { AppGraph.store.setNearbyByLines(true) } },
+                        shape = SegmentedButtonDefaults.itemShape(1, 2),
+                        icon = {},
+                    ) { Text("Lignes") }
+                }
+                places?.let { list ->
+                    if (list.isEmpty()) {
+                        AssistChip(onClick = onOpenPlaces, label = { Text("🏠  Définir Maison") })
+                    } else {
+                        list.sortedBy { if (isHome(it)) 0 else 1 }.forEach { p ->
+                            AssistChip(
+                                onClick = { onGoToPlace(p) },
+                                label = { Text(if (isHome(p)) "${p.emoji}  Rentrer" else "${p.emoji}  ${p.name}", maxLines = 1) },
+                            )
+                        }
+                    }
+                }
+            }
+
             when {
                 !state.hasPermission -> MessageBox(
                     "Active la localisation",
@@ -188,8 +251,10 @@ fun NearbyScreen(onOpenStation: (String, String) -> Unit, onOpenTrip: (TripDest)
                         if (state.error == null && state.stations.isEmpty()) {
                             item { MessageBox("Aucun arrêt à proximité", icon = Icons.Filled.Place) }
                         }
-                        items(state.stations) { ns ->
-                            StationCard(ns, now, onOpenStation, onOpenTrip)
+                        if (byLines) {
+                            items(lineGroups) { g -> LineCard(g, now, onOpenTrip, onOpenTimetable) }
+                        } else {
+                            items(state.stations) { ns -> StationCard(ns, now, onOpenStation, onOpenTrip) }
                         }
                     }
                 }
@@ -219,11 +284,62 @@ private fun StationCard(
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Tous les départs")
         }
         if (ns.error) Text("Départs indisponibles", Modifier.padding(16.dp, 0.dp, 16.dp, 12.dp), color = MaterialTheme.colorScheme.error)
-        ns.departures.forEachIndexed { i, dep ->
+        ns.departures.take(4).forEachIndexed { i, dep ->
             if (i > 0) HorizontalDivider(Modifier.padding(start = 70.dp))
             DepartureRow(dep, now, onClick = dep.tripId?.let { id ->
                 { onOpenTrip(TripDest(id, dep.tripDate, dep.line.label, dep.destination, ns.station.id)) }
             })
+        }
+    }
+}
+
+private fun isHome(p: Place) = p.emoji == "🏠" || p.name.equals("Maison", ignoreCase = true)
+
+@Composable
+internal fun LineCard(
+    g: LineGroup,
+    now: java.time.Instant,
+    onOpenTrip: (TripDest) -> Unit,
+    onOpenTimetable: (TimetableDest) -> Unit,
+) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)) {
+        g.directions.forEachIndexed { i, dir ->
+            if (i > 0) HorizontalDivider(Modifier.padding(start = 70.dp))
+            val first = dir.departures.first()
+            Row(
+                Modifier.fillMaxWidth()
+                    .clickable(enabled = first.tripId != null) {
+                        onOpenTrip(TripDest(first.tripId!!, first.tripDate, g.line.label, dir.destination, dir.station.id))
+                    }
+                    .padding(start = 16.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.width(54.dp)) { if (i == 0) LineBadge(g.line, big = true) }
+                Column(Modifier.weight(1f)) {
+                    Text("→ ${dir.destination}", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        dir.station.name + (dir.station.distanceM?.let { " · $it m" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (first.hasRealtime) LiveDot()
+                        Text(
+                            TimeUtils.countdown(first.expected, now),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        dir.departures.drop(1).forEach {
+                            Text(TimeUtils.countdown(it.expected, now), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        DelayLabel(first.delayMin)
+                    }
+                }
+                IconButton(onClick = {
+                    onOpenTimetable(TimetableDest(dir.station.id, dir.station.name, g.line.label, g.line.mode.name, dir.destination))
+                }) { Icon(Icons.Filled.Schedule, "Fiche horaire") }
+            }
         }
     }
 }

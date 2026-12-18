@@ -8,11 +8,19 @@ Une app Android simple et rapide pour les transports publics genevois (TPG).
 <img src="docs/screenshots/3-itineraire.png" width="180">
 <img src="docs/screenshots/4-favoris.png" width="180">
 <img src="docs/screenshots/5-trajet-intelligent.png" width="180">
+<img src="docs/screenshots/7-lignes-proches.png" width="180">
+<img src="docs/screenshots/8-fiche-horaire.png" width="180">
+<br><img src="docs/screenshots/9-widget.png" width="360">
 </p>
 
 ## Fonctions
 
 - **Proches** : les arrêts autour de toi et leurs prochains départs, en temps réel (retards, suppressions).
+  Vue **Lignes** : chaque ligne et direction depuis l'arrêt le plus proche, avec les 3 prochains passages.
+- **Rentrer 🏠** en un tap : itinéraire de ta position jusqu'à chez toi (ou un autre de tes lieux).
+- **Fiche horaire** : tous les passages d'une ligne à un arrêt, heure par heure, pour n'importe quel jour.
+- **Widget** d'écran d'accueil : départs de tes arrêts favoris (touche le nom pour changer d'arrêt),
+  ou ton trajet intelligent pendant sa plage horaire.
 - **Tableau des départs** : rafraîchi automatiquement toutes les 30 s, filtre par ligne, arrêt en favori ⭐.
 - **Suivi d'une course** : tous les arrêts de la course, avec la position estimée du véhicule sur une carte.
 - **Carte** : tous les arrêts, et leurs départs d'un simple toucher.
