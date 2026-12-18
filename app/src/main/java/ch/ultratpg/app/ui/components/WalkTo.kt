@@ -14,7 +14,22 @@ import ch.ultratpg.app.location.LocationHelper
  * Sans l'app Google Maps, le lien s'ouvre dans le navigateur.
  */
 fun openWalkTo(ctx: Context, lat: Double, lon: Double) {
-    val uri = Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$lat,$lon&travelmode=walking")
+    openMaps(ctx, Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$lat,$lon&travelmode=walking"))
+}
+
+/**
+ * Ouvre le trajet en transports publics dans Google Maps. [origin] null = ma position.
+ * Les points sont des « lat,lon » ou des noms d'arrêt.
+ */
+fun openTransitInMaps(ctx: Context, origin: String?, destination: String) {
+    val enc = { v: String -> Uri.encode(v) }
+    val url = "https://www.google.com/maps/dir/?api=1" +
+        (origin?.let { "&origin=${enc(it)}" } ?: "") +
+        "&destination=${enc(destination)}&travelmode=transit"
+    openMaps(ctx, Uri.parse(url))
+}
+
+private fun openMaps(ctx: Context, uri: Uri) {
     val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     try {
         ctx.startActivity(Intent(intent).setPackage("com.google.android.apps.maps"))

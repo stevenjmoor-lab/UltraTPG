@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SwapVert
@@ -139,6 +140,7 @@ fun PlanScreen(request: PlanDest, onOpenTrip: (TripDest) -> Unit) {
     var picking by remember { mutableStateOf<String?>(null) } // "from" | "to"
     var timeDialog by remember { mutableStateOf(false) }
     val now = rememberNow()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     LaunchedEffect(request) {
         if (request.fromId != null && request.fromName != null) vm.setFrom(Endpoint(request.fromName, request.fromId))
@@ -217,7 +219,10 @@ fun PlanScreen(request: PlanDest, onOpenTrip: (TripDest) -> Unit) {
                     val list = state.results!!
                     items(list.size) { i ->
                         // Liste triée du plus court au plus long : on signale le premier.
-                        ConnectionCard(list[i], now, onOpenTrip, fastest = i == 0 && list.size > 1)
+                        ConnectionCard(
+                            list[i], now, onOpenTrip, fastest = i == 0 && list.size > 1,
+                            onOpenInMaps = state.to?.let { to -> { openInMaps(context, state.from, to) } },
+                        )
                     }
                 }
             }
@@ -238,8 +243,24 @@ private fun EndpointRow(icon: androidx.compose.ui.graphics.vector.ImageVector, v
     }
 }
 
+/** Le même départ et la même arrivée, en transports publics dans Google Maps. */
+private fun openInMaps(ctx: android.content.Context, from: Endpoint?, to: Endpoint) {
+    fun point(e: Endpoint): String = if (COORD.matches(e.query)) e.query else e.label.dropWhile { !it.isLetterOrDigit() }.trim()
+    val origin = from?.takeIf { it.label != "Ma position" && it.query.isNotEmpty() }?.let(::point)
+    ch.ultratpg.app.ui.components.openTransitInMaps(ctx, origin, point(to))
+}
+
+private val COORD = Regex("^-?\\d+\\.\\d+,-?\\d+\\.\\d+$")
+
 @Composable
-fun ConnectionCard(c: Connection, now: Instant, onOpenTrip: (TripDest) -> Unit, fastest: Boolean = false) {
+fun ConnectionCard(
+    c: Connection,
+    now: Instant,
+    onOpenTrip: (TripDest) -> Unit,
+    fastest: Boolean = false,
+    /** Trajet choisi (carte ouverte) : bouton pour basculer sur Google Maps. */
+    onOpenInMaps: (() -> Unit)? = null,
+) {
     var expanded by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -307,6 +328,13 @@ fun ConnectionCard(c: Connection, now: Instant, onOpenTrip: (TripDest) -> Unit, 
             }
             AnimatedVisibility(expanded) {
                 Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    onOpenInMaps?.let { open ->
+                        androidx.compose.material3.FilledTonalButton(onClick = open, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Filled.Map, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Ouvrir dans Google Maps")
+                        }
+                    }
                     c.legs.forEach { leg -> LegDetail(leg, onOpenTrip) }
                 }
             }

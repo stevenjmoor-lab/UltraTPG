@@ -357,6 +357,16 @@ class ScreenshotTest {
         org.junit.Assert.assertTrue(planned!!.contains("Rue de Lausanne 107"))
     }
 
+    @Test fun transitInGoogleMaps() {
+        val app = rule.activity.application
+        ch.ultratpg.app.ui.components.openTransitInMaps(app, null, "46.223200,6.119700")
+        val sent = org.robolectric.Shadows.shadowOf(app).nextStartedActivity
+        org.junit.Assert.assertEquals(
+            "https://www.google.com/maps/dir/?api=1&destination=46.223200%2C6.119700&travelmode=transit",
+            sent.dataString,
+        )
+    }
+
     @Test fun recentSearches() {
         runBlocking {
             AppGraph.store.clearRecentSearches()

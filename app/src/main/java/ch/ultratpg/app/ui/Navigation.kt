@@ -76,7 +76,6 @@ private data class Tab(val label: String, val icon: ImageVector, val route: Any)
 
 private val tabs = listOf(
     Tab("Proches", Icons.Filled.NearMe, NearbyDest),
-    Tab("Carte", Icons.Filled.Map, MapDest),
     Tab("Itinéraire", Icons.Filled.Directions, PlanDest()),
     Tab("Favoris", Icons.Filled.Star, FavoritesDest),
     Tab("Ticket", Icons.Filled.ConfirmationNumber, TicketDest),
@@ -135,7 +134,7 @@ fun UltraTpgNavHost(
                             selected = selected,
                             onClick = { selectTab(tab.route) },
                             icon = { Icon(tab.icon, null) },
-                            // 5 onglets : une seule ligne, même avec une grande police.
+                            // Une seule ligne, même avec une grande police.
                             label = { Text(tab.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                         )
                     }
@@ -158,7 +157,8 @@ fun UltraTpgNavHost(
                     onOpenTimetable = { nav.navigate(it) },
                     onGoToPlace = { p -> planTo(PlanDest(fromHere = true, toName = "${p.emoji} ${p.name}", toLat = p.lat, toLon = p.lon)) },
                     onOpenPlaces = { nav.navigate(PlacesDest) },
-                    onOpenMap = { selectTab(MapDest) },
+                    // Plus d'onglet Carte : la mini-carte de l'accueil ouvre la carte en plein écran.
+                    onOpenMap = { nav.navigate(MapDest) { launchSingleTop = true } },
                     onPlanTo = { t -> planTo(PlanDest(fromHere = true, toName = t.name, toLat = t.lat, toLon = t.lon)) },
                 )
             }
