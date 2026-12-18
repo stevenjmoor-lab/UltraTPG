@@ -165,7 +165,7 @@ class TransitRepository(private val api: TransportApi = TransportApi.create()) {
             if (j == null) {
                 val minutes = ((sec.walk?.duration ?: 0) + 59) / 60
                 // Une "marche" de 0 min entre deux quais n'apporte rien.
-                if (minutes <= 0) null else Leg.Walk(minutes, sec.arrival?.station?.name)
+                if (minutes <= 0) null else Leg.Walk(minutes, sec.arrival?.station?.name?.let(::cleanName))
             } else {
                 val dep = sec.departure ?: return@mapNotNull null
                 val arr = sec.arrival ?: return@mapNotNull null
@@ -199,6 +199,10 @@ class TransitRepository(private val api: TransportApi = TransportApi.create()) {
         val arrive = TimeUtils.parse(to?.prognosis?.arrival) ?: toS ?: return null
         return Connection(depart, arrive, legs)
     }
+
+    /** "Parc des Mayens 1b, 1209;1215;1216 Le Grand-Saconnex" → "Parc des Mayens 1b". */
+    private fun cleanName(name: String): String =
+        if (';' in name) name.substringBefore(',').trim() else name
 
     companion object {
         private val DATE: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE

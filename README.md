@@ -2,6 +2,14 @@
 
 Une app Android simple et rapide pour les transports publics genevois (TPG).
 
+<p>
+<img src="docs/screenshots/1-departs.png" width="180">
+<img src="docs/screenshots/2-suivi-course.png" width="180">
+<img src="docs/screenshots/3-itineraire.png" width="180">
+<img src="docs/screenshots/4-favoris.png" width="180">
+<img src="docs/screenshots/5-trajet-intelligent.png" width="180">
+</p>
+
 ## Fonctions
 
 - **Proches** : les arrêts autour de toi et leurs prochains départs, en temps réel (retards, suppressions).
@@ -40,6 +48,9 @@ Avec Android Studio (ouvrir le dossier), ou en ligne de commande avec JDK 17 :
 ```bash
 ./gradlew assembleRelease
 ```
+
+Tests : `./gradlew testDebugUnitTest` (logique) ; `-Plive` pour les tests sur l'API réelle et
+les captures d'écran (Robolectric, enregistrées dans `docs/screenshots/`).
 
 Stack : Kotlin, Jetpack Compose (Material 3), Retrofit + kotlinx.serialization, DataStore,
 WorkManager, MapLibre, Play Services Location.

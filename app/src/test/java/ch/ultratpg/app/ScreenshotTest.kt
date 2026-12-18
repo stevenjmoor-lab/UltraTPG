@@ -1,0 +1,161 @@
+package ch.ultratpg.app
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.os.Looper
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.activity.ComponentActivity
+import android.graphics.Canvas
+import ch.ultratpg.app.data.Connection
+import ch.ultratpg.app.data.TransitRepository
+import ch.ultratpg.app.data.prefs.FavoriteStation
+import ch.ultratpg.app.data.prefs.Place
+import ch.ultratpg.app.data.prefs.SmartTrip
+import ch.ultratpg.app.ui.TripDest
+import ch.ultratpg.app.ui.board.StationBoardScreen
+import ch.ultratpg.app.ui.components.LocalMapsEnabled
+import ch.ultratpg.app.ui.favorites.FavoritesScreen
+import ch.ultratpg.app.ui.plan.ConnectionCard
+import ch.ultratpg.app.ui.smart.SmartTripEditScreen
+import ch.ultratpg.app.ui.theme.UltraTpgTheme
+import ch.ultratpg.app.ui.trip.TripScreen
+import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.Shadows.shadowOf
+import java.io.File
+import java.time.Instant
+
+/** Application de test : pas de MapLibre natif ni de WorkManager. */
+class TestApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        AppGraph.init(this)
+    }
+}
+
+/**
+ * Captures d'écran de l'app avec les vraies données TPG.
+ * Lancer avec : ./gradlew testDebugUnitTest -Plive --tests '*ScreenshotTest*'
+ */
+@OptIn(ExperimentalTestApi::class, ExperimentalMaterial3Api::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], application = TestApp::class, qualifiers = "w400dp-h860dp-xxhdpi")
+class ScreenshotTest {
+
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    private val outDir = File(System.getProperty("screenshotDir") ?: "build/screenshots").apply { mkdirs() }
+    private val repo get() = AppGraph.repository
+
+    @Before fun onlyWhenLive() = assumeTrue(System.getProperty("live") == "true")
+
+    private fun show(content: @Composable () -> Unit) {
+        // Horloge pilotée à la main : les écrans ont des minuteurs infinis (rafraîchissement auto).
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            CompositionLocalProvider(LocalMapsEnabled provides false) { UltraTpgTheme(content) }
+        }
+    }
+
+    /** Fait avancer l'app (frames + messages Android) jusqu'à ce que [cond] soit vrai. */
+    private fun waitFor(timeoutMs: Long, cond: () -> Boolean) {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            rule.mainClock.advanceTimeBy(50)
+            shadowOf(Looper.getMainLooper()).idle()
+            if (cond()) {
+                repeat(20) { rule.mainClock.advanceTimeBy(50); shadowOf(Looper.getMainLooper()).idle() }
+                return
+            }
+            Thread.sleep(50)
+        }
+        error("Timeout")
+    }
+
+    private fun has(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun save(name: String) {
+        repeat(10) { rule.mainClock.advanceTimeBy(50); shadowOf(Looper.getMainLooper()).idle() }
+        val view = rule.activity.window.decorView
+        val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bmp))
+        File(outDir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        println("Capture : ${File(outDir, "$name.png")}")
+    }
+
+    @Test fun board() {
+        show { StationBoardScreen("8587387", "Genève, Bel-Air", {}, {}, {}) }
+        waitFor(20_000) { has("Toutes") }
+        save("1-departs")
+    }
+
+    @Test fun trip() {
+        val dep = runBlocking { repo.departures("8587387").first { it.tripId != null && it.hasRealtime } }
+        show { TripScreen(TripDest(dep.tripId!!, dep.tripDate, dep.line.label, dep.destination, "8587387"), {}, { _, _ -> }) }
+        waitFor(20_000) { has("Position estimée") }
+        save("2-suivi-course")
+    }
+
+    @Test fun plan() {
+        val conns: List<Connection> = runBlocking {
+            repo.connections(TransitRepository.coord(46.1983, 6.1423), TransitRepository.coord(46.2232, 6.1197))
+        }
+        show {
+            Scaffold(topBar = { TopAppBar(title = { Text("Itinéraire") }) }) { p ->
+                LazyColumn(Modifier.padding(p).fillMaxSize()) {
+                    item { Text("  Plainpalais → Grand-Saconnex", Modifier.padding(8.dp)) }
+                    items(conns) { ConnectionCard(it, Instant.now()) {} }
+                }
+            }
+        }
+        waitFor(5_000) { has("Itinéraire") }
+        save("3-itineraire")
+    }
+
+    @Test fun favorites() {
+        runBlocking {
+            val store = AppGraph.store
+            val home = Place(id = "home", name = "Maison", emoji = "🏠", lat = 46.1983, lon = 6.1423)
+            val work = Place(id = "work", name = "Travail", emoji = "💼", lat = 46.2232, lon = 6.1197)
+            store.savePlace(home); store.savePlace(work)
+            // Plage qui couvre « maintenant » pour voir la suggestion
+            store.saveTrip(SmartTrip(id = "t1", fromPlaceId = "home", toPlaceId = "work", startMin = 0, endMin = 24 * 60 - 1, days = (1..7).toList(), checkLocation = false))
+            store.saveTrip(SmartTrip(id = "t2", fromPlaceId = "work", toPlaceId = "home", startMin = 17 * 60, endMin = 19 * 60))
+            store.toggleFavorite(FavoriteStation("8587387", "Genève, Bel-Air"))
+        }
+        show { FavoritesScreen({ _, _ -> }, {}, {}, {}) }
+        waitFor(25_000) { has("D'après ton horaire") }
+        save("4-favoris")
+    }
+
+    @Test fun smartEdit() {
+        runBlocking {
+            AppGraph.store.savePlace(Place(id = "home", name = "Maison", emoji = "🏠", lat = 46.1983, lon = 6.1423))
+            AppGraph.store.savePlace(Place(id = "work", name = "Travail", emoji = "💼", lat = 46.2232, lon = 6.1197))
+        }
+        show { SmartTripEditScreen(null, {}, {}) }
+        waitFor(5_000) { has("Travail") }
+        save("5-trajet-intelligent")
+    }
+}

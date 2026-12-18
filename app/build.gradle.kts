@@ -38,6 +38,9 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 dependencies {
@@ -62,10 +65,15 @@ dependencies {
     implementation(libs.maplibre)
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
 
 tasks.withType<Test>().configureEach {
     // Les tests qui appellent la vraie API ne tournent qu'avec : ./gradlew test -Plive
     systemProperty("live", project.hasProperty("live").toString())
+    systemProperty("screenshotDir", rootProject.file("docs/screenshots").absolutePath)
     testLogging { events("passed", "skipped", "failed"); showStandardStreams = true }
 }

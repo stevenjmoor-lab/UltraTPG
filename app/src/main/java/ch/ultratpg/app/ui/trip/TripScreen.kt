@@ -199,6 +199,7 @@ private fun Timeline(
                 color = color,
                 now = now,
                 onClick = stop.stationId?.let { id -> { onOpenStation(id, stop.name) } },
+                vehicleEmoji = when (trip.line.mode) { Mode.TRAM -> "🚋"; Mode.TRAIN -> "🚆"; Mode.BOAT -> "⛴️"; else -> "🚌" },
             )
         }
     }
@@ -216,6 +217,7 @@ private fun StopRow(
     color: Color,
     now: Instant,
     onClick: (() -> Unit)?,
+    vehicleEmoji: String = "🚌",
 ) {
     val faded = if (passed) 0.45f else 1f
     Row(
@@ -249,7 +251,7 @@ private fun StopRow(
             )
             if (vehicleAfter) {
                 Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
-                    Text("🚌", Modifier.padding(bottom = 0.dp))
+                    Text(vehicleEmoji)
                 }
             }
         }

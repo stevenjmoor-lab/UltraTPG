@@ -3,7 +3,13 @@ package ch.ultratpg.app.ui.components
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -22,6 +28,9 @@ import org.maplibre.android.maps.MapView
 /** Fond de carte OpenStreetMap gratuit et sans clé (openfreemap.org). */
 const val MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
 
+/** Permet de désactiver la carte native (tests / captures d'écran sur JVM). */
+val LocalMapsEnabled = staticCompositionLocalOf { true }
+
 /**
  * Carte MapLibre intégrée à Compose. [onReady] est appelé une fois la carte et son style chargés.
  */
@@ -32,6 +41,10 @@ fun MapLibreView(
     zoom: Double,
     onReady: (MapLibreMap) -> Unit,
 ) {
+    if (!LocalMapsEnabled.current) {
+        Box(modifier.background(Color(0xFFE8E4DC)), contentAlignment = Alignment.Center) { Text("🗺️ Carte") }
+        return
+    }
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val mapView = remember {
