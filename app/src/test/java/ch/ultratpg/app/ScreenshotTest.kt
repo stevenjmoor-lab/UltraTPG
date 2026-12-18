@@ -139,7 +139,7 @@ class ScreenshotTest {
     @Test fun trip() {
         val dep = runBlocking { repo.departures("8587387").first { it.tripId != null && it.hasRealtime } }
         show { TripScreen(TripDest(dep.tripId!!, dep.tripDate, dep.line.label, dep.destination, "8587387"), {}, { _, _ -> }) }
-        waitFor(20_000) { has("Position estimée") }
+        waitFor(20_000) { has(dep.destination.substringAfter(", ")) && has(":") }
         save("2-suivi-course")
     }
 

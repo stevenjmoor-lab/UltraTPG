@@ -140,7 +140,7 @@ fun TripScreen(dest: TripDest, onBack: () -> Unit, onOpenStation: (String, Strin
                 trip == null -> MessageBox(state.error ?: "Course introuvable", actionLabel = "Réessayer", onAction = { vm.refresh() })
                 else -> {
                     TripMap(trip, estimate, Modifier.fillMaxWidth().height(240.dp))
-                    StatusBanner(trip, estimate)
+                    if (trip.cancelled) CancelledBanner()
                     Timeline(trip, estimate, dest.highlightStationId, now, onOpenStation)
                 }
             }
@@ -148,25 +148,16 @@ fun TripScreen(dest: TripDest, onBack: () -> Unit, onOpenStation: (String, Strin
     }
 }
 
+/** Seule info gardée sous la carte : une course supprimée (la position se voit sur la carte). */
 @Composable
-private fun StatusBanner(trip: TripDetail, est: VehicleEstimate?) {
-    val text = when {
-        trip.cancelled -> "❌ Cette course est supprimée"
-        est == null -> "Position inconnue"
-        est.state == VehicleEstimate.State.NOT_STARTED -> "Pas encore parti de ${trip.stops.first().name}"
-        est.state == VehicleEstimate.State.FINISHED -> "Arrivé au terminus"
-        est.atStop -> "À l'arrêt ${trip.stops[est.lastStopIndex].name}"
-        else -> "Entre ${trip.stops[est.lastStopIndex].name} et ${trip.stops[est.lastStopIndex + 1].name}"
-    }
-    Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text(text, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            Text(
-                "Position estimée d'après les horaires en temps réel",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
-            )
-        }
+private fun CancelledBanner() {
+    Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            "❌ Cette course est supprimée",
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+        )
     }
 }
 
