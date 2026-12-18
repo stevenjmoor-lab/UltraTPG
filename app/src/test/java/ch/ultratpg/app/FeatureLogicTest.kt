@@ -61,3 +61,19 @@ class LineColorsTest {
         assertEquals(ch.ultratpg.app.ui.theme.LineColors.OTHER, ch.ultratpg.app.ui.components.lineColors(Line("L2", Mode.TRAIN)))
     }
 }
+
+class DynamicWidgetTest {
+    private val m = ch.ultratpg.app.widget.WidgetConfig("a", "Maison")
+    private val e = ch.ultratpg.app.widget.WidgetConfig("b", "Travail")
+    private fun at(h: Int, min: Int) = java.time.ZonedDateTime.of(2026, 12, 18, h, min, 0, 0, TimeUtils.ZONE)
+
+    @Test fun switchesAtChosenTime() {
+        val c = ch.ultratpg.app.widget.DynamicConfig(m, e, switchMin = 12 * 60)
+        assertEquals(true, c.isMorning(at(7, 30)))
+        assertEquals(true, c.isMorning(at(11, 59)))
+        assertEquals(false, c.isMorning(at(12, 0)))
+        assertEquals(false, c.isMorning(at(23, 30)))
+        assertEquals(at(12, 0), c.nextSwitch(at(7, 30)))
+        assertEquals(at(0, 0).plusDays(1), c.nextSwitch(at(17, 0)))   // retour au matin à minuit
+    }
+}

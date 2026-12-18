@@ -280,4 +280,15 @@ class ScreenshotTest {
         val kept = deps.filter(cfg::accepts)
         org.junit.Assert.assertTrue(kept.isNotEmpty() && kept.all { it.line.label == "12" && it.destination == pick.destination })
     }
+
+    @Test fun dynamicWidget() {
+        runBlocking {
+            AppGraph.store.savePlace(Place(id = "home", name = "Maison", emoji = "🏠", lat = 46.1983, lon = 6.1423))
+            AppGraph.store.savePlace(Place(id = "work", name = "Travail", emoji = "💼", lat = 46.2232, lon = 6.1197))
+        }
+        show { ch.ultratpg.app.widget.DynamicConfigScreen(null) {} }
+        // L'arrêt le plus proche de « Maison » est proposé d'office pour le matin.
+        waitFor(20_000) { has("Matin ✓") && has("Soir ✓") && has("direction") && !has("Chargement des lignes") }
+        save("12-trajet-du-jour")
+    }
 }

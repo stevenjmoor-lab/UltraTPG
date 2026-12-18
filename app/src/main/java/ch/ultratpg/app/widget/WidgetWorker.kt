@@ -26,13 +26,14 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
     override suspend fun doWork(): Result {
         val ctx = applicationContext
         val ids = DeparturesWidget.widgetIds(ctx)
-        if (ids.isEmpty()) return Result.success()
+        val dynIds = DynamicWidget.widgetIds(ctx)
+        if (ids.isEmpty() && dynIds.isEmpty()) return Result.success()
         AppGraph.init(ctx)
         val manager = AppWidgetManager.getInstance(ctx)
         val updated = TimeUtils.hhmm(Instant.now())
 
         // 1. Un trajet intelligent en cours ? Il passe avant les favoris.
-        val suggestion = runCatching { activeSuggestion(ctx) }.getOrNull()
+        val suggestion = if (ids.isEmpty()) null else runCatching { activeSuggestion(ctx) }.getOrNull()
         val favorites = AppGraph.store.snapshotFavorites()
 
         var offline = false
@@ -68,6 +69,34 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             val h = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180)
             manager.updateAppWidget(id, WidgetRenderer.render(ctx, id, content, WidgetRenderer.rowsFor(h)))
         }
+        // Widget « Trajet du jour » : arrêt du matin ou du soir selon l'heure.
+        val nowZ = ZonedDateTime.now(TimeUtils.ZONE)
+        var nextSwitch: ZonedDateTime? = null
+        for (id in dynIds) {
+            val dyn = DynamicConfig.load(ctx, id)
+            val content = try {
+                if (dyn == null) {
+                    WidgetContent(title = "Trajet du jour", subtitle = "", empty = "Touche ici pour choisir tes arrêts du matin et du soir.")
+                } else {
+                    val morning = dyn.isMorning(nowZ)
+                    val cfg = if (morning) dyn.morning else dyn.evening
+                    val b = AppGraph.repository.board(cfg.stationId, force = false)
+                    if (b.offline) offline = true
+                    val deps = b.departures.filter { it.expected.isAfter(Instant.now().minusSeconds(30)) && cfg.accepts(it) }
+                    val n = dyn.nextSwitch(nowZ)
+                    if (nextSwitch == null || n.isBefore(nextSwitch)) nextSwitch = n
+                    WidgetContent.forStation(cfg.stationName, cfg.stationId, deps, 0, 1, stamp(b), filtered = cfg.directions.isNotEmpty())
+                        .let { it.copy(title = (if (morning) "☀️ " else "🌙 ") + it.title) }
+                }
+            } catch (e: Exception) {
+                offline = true
+                WidgetContent(title = "Trajet du jour", subtitle = "màj impossible · $updated", empty = friendlyError(e) + " — touche ↻ pour réessayer")
+            }
+            val h = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180)
+            manager.updateAppWidget(id, WidgetRenderer.render(ctx, id, content, WidgetRenderer.rowsFor(h), DynamicConfigActivity::class.java))
+        }
+        nextSwitch?.let { scheduleAt(ctx, it) }
+
         // Pas de réseau : nouvel essai dès que la connexion revient (au plus tôt dans 2 min).
         if (offline) retryWhenOnline(ctx)
         return Result.success()
@@ -96,6 +125,14 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         }
 
         private const val RETRY = "widget_retry"
+        private const val SWITCH = "widget_switch"
+
+        /** Rafraîchit pile à l'heure de bascule matin/soir. */
+        fun scheduleAt(ctx: Context, at: ZonedDateTime) {
+            val delay = (at.toInstant().toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0) + 5_000
+            val req = OneTimeWorkRequestBuilder<WidgetWorker>().setInitialDelay(delay, TimeUnit.MILLISECONDS).build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork(SWITCH, ExistingWorkPolicy.REPLACE, req)
+        }
 
         fun retryWhenOnline(ctx: Context) {
             val req = OneTimeWorkRequestBuilder<WidgetWorker>()
@@ -118,7 +155,7 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
 
         /** Appelé au démarrage de l'app : relance le rafraîchissement si des widgets existent. */
         fun ensureScheduled(ctx: Context) {
-            if (DeparturesWidget.widgetIds(ctx).isNotEmpty()) {
+            if (DeparturesWidget.widgetIds(ctx).isNotEmpty() || DynamicWidget.widgetIds(ctx).isNotEmpty()) {
                 schedulePeriodic(ctx)
                 refreshNow(ctx)
             }

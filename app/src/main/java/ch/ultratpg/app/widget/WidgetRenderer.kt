@@ -32,7 +32,13 @@ object WidgetRenderer {
     // En-tête ≈ 70 dp (marges comprises), une ligne ≈ 33 dp (avec la taille de police système).
     fun rowsFor(heightDp: Int): Int = ((heightDp - 70) / 33).coerceIn(1, MAX_ROWS)
 
-    fun render(ctx: Context, widgetId: Int, c: WidgetContent, maxRows: Int = MAX_ROWS): RemoteViews {
+    fun render(
+        ctx: Context,
+        widgetId: Int,
+        c: WidgetContent,
+        maxRows: Int = MAX_ROWS,
+        configActivity: Class<*> = WidgetConfigActivity::class.java,
+    ): RemoteViews {
         val v = RemoteViews(ctx.packageName, R.layout.widget_departures)
         v.setTextViewText(R.id.title, c.title)
         v.setTextViewText(R.id.subtitle, c.subtitle)
@@ -72,10 +78,10 @@ object WidgetRenderer {
         )
         v.setOnClickPendingIntent(R.id.refresh, DeparturesWidget.actionIntent(ctx, DeparturesWidget.ACTION_REFRESH, widgetId))
         // Toucher le nom de l'arrêt → réglages du widget (arrêt et directions).
-        val configure = Intent(ctx, WidgetConfigActivity::class.java).apply {
+        val configure = Intent(ctx, configActivity).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
             putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
-            data = android.net.Uri.parse("ultratpg://widget/$widgetId") // un PendingIntent distinct par widget
+            data = android.net.Uri.parse("ultratpg://widget/${configActivity.simpleName}/$widgetId") // un PendingIntent distinct par widget
         }
         v.setOnClickPendingIntent(
             R.id.header,

@@ -1,5 +1,9 @@
 package ch.ultratpg.app.ui.favorites
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import androidx.compose.material.icons.filled.Widgets
@@ -166,9 +170,20 @@ fun FavoritesScreen(
                     val ctx = LocalContext.current
                     val wm = remember { AppWidgetManager.getInstance(ctx) }
                     if (wm.isRequestPinAppWidgetSupported) {
-                        IconButton(onClick = {
-                            wm.requestPinAppWidget(ComponentName(ctx, DeparturesWidget::class.java), null, null)
-                        }) { Icon(Icons.Filled.Widgets, "Ajouter le widget à l'écran d'accueil") }
+                        var menu by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.Widgets, "Ajouter un widget à l'écran d'accueil") }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Widget Départs (un arrêt)") },
+                                    onClick = { menu = false; wm.requestPinAppWidget(ComponentName(ctx, DeparturesWidget::class.java), null, null) },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Widget Trajet du jour (matin / soir)") },
+                                    onClick = { menu = false; wm.requestPinAppWidget(ComponentName(ctx, ch.ultratpg.app.widget.DynamicWidget::class.java), null, null) },
+                                )
+                            }
+                        }
                     }
                     TextButton(onClick = onOpenPlaces) { Icon(Icons.Filled.Home, null); Spacer(Modifier.width(6.dp)); Text("Mes lieux") }
                 },

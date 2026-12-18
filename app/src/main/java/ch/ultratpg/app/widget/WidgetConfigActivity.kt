@@ -79,25 +79,54 @@ class WidgetConfigActivity : ComponentActivity() {
     }
 }
 
-private data class Direction(val line: Line, val destination: String) {
+data class Direction(val line: Line, val destination: String) {
     val key get() = "${line.label}|$destination"
+}
+
+/** État du choix « arrêt + directions », partagé par les deux widgets. */
+class PickerState(initial: WidgetConfig?) {
+    var station by mutableStateOf(initial?.let { it.stationId to it.stationName })
+    val checked = mutableStateListOf<String>().apply { addAll(initial?.directions.orEmpty()) }
+    fun select(id: String, name: String) {
+        if (station?.first != id) { checked.clear(); station = id to name }
+    }
+    fun toConfig(): WidgetConfig? = station?.let { (id, name) -> WidgetConfig(id, name, checked.toList()) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WidgetConfigScreen(initial: WidgetConfig?, onSave: (WidgetConfig) -> Unit) {
+    val state = remember { PickerState(initial) }
     val favorites by AppGraph.store.favorites.collectAsState(initial = null)
-    var station by remember { mutableStateOf(initial?.let { it.stationId to it.stationName }) }
-    var searching by remember { mutableStateOf(false) }
-    var directions by remember { mutableStateOf<List<Direction>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val checked = remember { mutableStateListOf<String>().apply { addAll(initial?.directions.orEmpty()) } }
-
     // Par défaut : le premier favori.
     LaunchedEffect(favorites) {
-        if (station == null) favorites?.firstOrNull()?.let { station = it.id to it.name }
+        if (state.station == null) favorites?.firstOrNull()?.let { state.select(it.id, it.name) }
     }
-    LaunchedEffect(station) {
+    Scaffold(
+        topBar = { TopAppBar(title = { Text("Réglages du widget") }) },
+        bottomBar = {
+            Button(
+                onClick = { state.toConfig()?.let(onSave) },
+                enabled = state.station != null,
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+            ) { Text("Enregistrer") }
+        },
+    ) { padding ->
+        StopDirectionsPicker(state, Modifier.padding(padding).fillMaxSize())
+    }
+}
+
+/** Liste : choix de l'arrêt (favoris ou recherche), puis des directions à afficher. */
+@Composable
+fun StopDirectionsPicker(state: PickerState, modifier: Modifier = Modifier, header: (@Composable () -> Unit)? = null) {
+    val favorites by AppGraph.store.favorites.collectAsState(initial = null)
+    var searching by remember { mutableStateOf(false) }
+    var directions by remember(state) { mutableStateOf<List<Direction>?>(null) }
+    var error by remember(state) { mutableStateOf<String?>(null) }
+    val station = state.station
+    val checked = state.checked
+
+    LaunchedEffect(state, station) {
         val (sid, _) = station ?: return@LaunchedEffect
         directions = null; error = null
         try {
@@ -106,79 +135,67 @@ fun WidgetConfigScreen(initial: WidgetConfig?, onSave: (WidgetConfig) -> Unit) {
                 .map { Direction(it.line, it.destination) }
                 .distinctBy { it.key }
                 .sortedWith(compareBy({ it.line.label.toIntOrNull() ?: Int.MAX_VALUE }, { it.line.label }, { it.destination }))
-            // Garde les choix encore valables (et ceux qui ne passent pas en ce moment).
         } catch (e: Exception) {
             error = friendlyError(e)
         }
     }
 
     if (searching) {
-        StationSearchDialog(title = "Arrêt du widget", onDismiss = { searching = false }, onPick = {
-            searching = false; checked.clear(); station = it.id to it.name
+        StationSearchDialog(title = "Choisir un arrêt", onDismiss = { searching = false }, onPick = {
+            searching = false; state.select(it.id, it.name)
         })
     }
 
-    Scaffold(
-        topBar = { TopAppBar(title = { Text("Réglages du widget") }) },
-        bottomBar = {
-            Button(
-                onClick = { station?.let { (id, name) -> onSave(WidgetConfig(id, name, checked.toList())) } },
-                enabled = station != null,
-                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
-            ) { Text("Enregistrer") }
-        },
-    ) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-            item { Section("Arrêt") }
-            items(favorites.orEmpty()) { f ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { if (station?.first != f.id) { checked.clear(); station = f.id to f.name } }
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = station?.first == f.id, onClick = null, modifier = Modifier.padding(12.dp))
-                    Text("⭐ ${f.name}", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+    LazyColumn(modifier) {
+        header?.let { h -> item { h() } }
+        item { Section("Arrêt") }
+        items(favorites.orEmpty()) { f ->
+            Row(
+                Modifier.fillMaxWidth().clickable { state.select(f.id, f.name) }.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = station?.first == f.id, onClick = null, modifier = Modifier.padding(12.dp))
+                Text("⭐ ${f.name}", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            station?.takeIf { s -> favorites.orEmpty().none { it.id == s.first } }?.let { (_, name) ->
-                item {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = true, onClick = null, modifier = Modifier.padding(12.dp))
-                        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
+        }
+        station?.takeIf { s -> favorites.orEmpty().none { it.id == s.first } }?.let { (_, name) ->
             item {
-                OutlinedButton(onClick = { searching = true }, modifier = Modifier.padding(16.dp, 4.dp)) {
-                    Icon(Icons.Filled.Search, null); Spacer(Modifier.width(8.dp)); Text("Autre arrêt…")
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = true, onClick = null, modifier = Modifier.padding(12.dp))
+                    Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
+        item {
+            OutlinedButton(onClick = { searching = true }, modifier = Modifier.padding(16.dp, 4.dp)) {
+                Icon(Icons.Filled.Search, null); Spacer(Modifier.width(8.dp)); Text("Autre arrêt…")
+            }
+        }
 
-            item {
-                Section("Directions")
-                Text(
-                    if (checked.isEmpty()) "Rien de coché : toutes les directions sont affichées."
-                    else "${checked.size} direction(s) choisie(s).",
-                    Modifier.padding(horizontal = 16.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            when {
-                station == null -> item { Text("Choisis d'abord un arrêt.", Modifier.padding(16.dp)) }
-                error != null -> item { Text(error!!, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
-                directions == null -> item { Text("Chargement des lignes…", Modifier.padding(16.dp)) }
-                else -> {
-                    // Choix déjà enregistrés mais sans passage en ce moment : on les garde visibles.
-                    val absent = checked.filter { k -> directions!!.none { it.key == k } }
-                    items(directions!!) { d -> DirectionRow(d.line, d.destination, d.key in checked) { on ->
-                        if (on) checked.add(d.key) else checked.remove(d.key)
-                    } }
-                    items(absent) { k ->
-                        val (label, dest) = k.split('|', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
-                        DirectionRow(Line(label, ch.ultratpg.app.data.Mode.BUS), "$dest (pas de passage en ce moment)", true) { on ->
-                            if (!on) checked.remove(k)
-                        }
+        item {
+            Section("Directions")
+            Text(
+                if (checked.isEmpty()) "Rien de coché : toutes les directions sont affichées."
+                else "${checked.size} direction(s) choisie(s).",
+                Modifier.padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        when {
+            station == null -> item { Text("Choisis d'abord un arrêt.", Modifier.padding(16.dp)) }
+            error != null -> item { Text(error!!, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
+            directions == null -> item { Text("Chargement des lignes…", Modifier.padding(16.dp)) }
+            else -> {
+                // Choix déjà enregistrés mais sans passage en ce moment : on les garde visibles.
+                val absent = checked.filter { k -> directions!!.none { it.key == k } }
+                items(directions!!) { d ->
+                    DirectionRow(d.line, d.destination, d.key in checked) { on -> if (on) checked.add(d.key) else checked.remove(d.key) }
+                }
+                items(absent) { k ->
+                    val (label, dest) = k.split('|', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+                    DirectionRow(Line(label, ch.ultratpg.app.data.Mode.BUS), "$dest (pas de passage en ce moment)", true) { on ->
+                        if (!on) checked.remove(k)
                     }
                 }
             }
