@@ -86,6 +86,8 @@ fun MapScreen(
     onOpenTrip: (TripDest) -> Unit = {},
     /** Itinéraire depuis ma position jusqu'à cet arrêt ou cette adresse. */
     onPlanTo: (Station) -> Unit = {},
+    /** « Départs » d'un quai choisi : la fiche filtrée sur ce quai. */
+    onOpenQuay: (String, String, List<String>) -> Unit = { id, name, _ -> onOpenStation(id, name) },
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -346,7 +348,10 @@ fun MapScreen(
                                 Spacer(Modifier.width(6.dp))
                                 Text("Y aller")
                             }
-                            Button(onClick = { onOpenStation(s.id, s.name) }, modifier = Modifier.weight(1f)) { Text("Départs", maxLines = 1) }
+                            Button(
+                                onClick = { if (byQuay) onOpenQuay(s.id, s.name, letters) else onOpenStation(s.id, s.name) },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Départs", maxLines = 1) }
                         }
                     }
                 }

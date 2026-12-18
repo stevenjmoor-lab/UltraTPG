@@ -54,7 +54,8 @@ import kotlinx.serialization.Serializable
     val toLon: Double? = null,
 )
 @Serializable object FavoritesDest
-@Serializable data class BoardDest(val id: String, val name: String)
+/** [quays] : lettres de quai choisies sur la carte (« K » ou « K|L ») ; null = tous les quais. */
+@Serializable data class BoardDest(val id: String, val name: String, val quays: String? = null)
 @Serializable data class TripDest(
     val tripId: String,
     val date: String?,
@@ -176,6 +177,7 @@ fun UltraTpgNavHost(
             composable<MapDest> {
                 MapScreen(
                     onOpenStation = { id, name -> nav.navigate(BoardDest(id, name)) },
+                    onOpenQuay = { id, name, letters -> nav.navigate(BoardDest(id, name, letters.joinToString("|"))) },
                     onOpenTrip = { nav.navigate(it) },
                     onPlanTo = { t -> planTo(PlanDest(fromHere = true, toName = t.name, toLat = t.lat, toLon = t.lon)) },
                 )
@@ -197,6 +199,7 @@ fun UltraTpgNavHost(
                 StationBoardScreen(
                     stationId = r.id,
                     stationName = r.name,
+                    quays = r.quays?.split("|")?.filter { it.isNotBlank() }.orEmpty(),
                     onBack = { nav.popBackStack() },
                     onOpenTrip = { nav.navigate(it) },
                     onPlanFromHere = { planTo(PlanDest(r.id, r.name)) },

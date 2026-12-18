@@ -113,6 +113,8 @@ fun StationBoardScreen(
     onOpenTrip: (TripDest) -> Unit,
     onPlanFromHere: () -> Unit,
     onOpenTimetable: (TimetableDest) -> Unit = {},
+    /** Quai choisi sur la carte : on n'affiche que ses départs (un seul sens). */
+    quays: List<String> = emptyList(),
 ) {
     val vm: StationBoardViewModel = viewModel(key = "board-$stationId") { StationBoardViewModel(stationId) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -121,16 +123,18 @@ fun StationBoardScreen(
     val scope = rememberCoroutineScope()
     val now = rememberNow()
     var lineFilter by remember { mutableStateOf<String?>(null) }
+    var quayOnly by remember { mutableStateOf(quays.isNotEmpty()) }
     val context = androidx.compose.ui.platform.LocalContext.current
     // L'arrêt avec ses quais (positions et lettres), pour « Y aller » avec Google Maps.
     var station by remember { mutableStateOf<ch.ultratpg.app.data.Station?>(null) }
     LaunchedEffect(stationId) { station = AppGraph.stops.byId(stationId) }
 
-    val lines = remember(state.departures) {
-        state.departures.map { it.line }.distinctBy { it.label }
+    val onQuay = if (quayOnly) state.departures.filter { it.platform in quays } else state.departures
+    val lines = remember(onQuay) {
+        onQuay.map { it.line }.distinctBy { it.label }
             .sortedWith(compareBy({ it.label.toIntOrNull() ?: Int.MAX_VALUE }, { it.label }))
     }
-    val shown = state.departures.filter { lineFilter == null || it.line.label == lineFilter }
+    val shown = onQuay.filter { lineFilter == null || it.line.label == lineFilter }
 
     Scaffold(
         topBar = {
@@ -158,11 +162,19 @@ fun StationBoardScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            if (lines.size > 1) {
+            if (lines.size > 1 || quays.isNotEmpty()) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (quays.isNotEmpty()) {
+                        // Le quai choisi sur la carte ; le décocher montre tous les quais (les deux sens).
+                        FilterChip(
+                            selected = quayOnly,
+                            onClick = { quayOnly = !quayOnly; lineFilter = null },
+                            label = { Text("Quai ${quays.joinToString(" · ")}") },
+                        )
+                    }
                     FilterChip(selected = lineFilter == null, onClick = { lineFilter = null }, label = { Text("Toutes") })
                     lines.forEach { line ->
                         FilterChip(

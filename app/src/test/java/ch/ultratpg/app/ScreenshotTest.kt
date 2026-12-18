@@ -392,6 +392,16 @@ class ScreenshotTest {
         ctl.destroy()
     }
 
+    @Test fun boardOneQuay() {
+        // Jean-Jacques, quai K choisi sur la carte : un seul sens.
+        show { ch.ultratpg.app.ui.board.StationBoardScreen("8592844", "Genève, Jean-Jacques", {}, {}, {}, quays = listOf("K")) }
+        waitFor(20_000) { has("quai K") }
+        save("16-departs-un-quai")
+        org.junit.Assert.assertFalse(has("quai L"))
+        rule.onAllNodes(hasText("Quai K")).onFirst().performClick()
+        waitFor(5_000) { has("quai L") }
+    }
+
     @Test fun recentSearches() {
         runBlocking {
             AppGraph.store.clearRecentSearches()
