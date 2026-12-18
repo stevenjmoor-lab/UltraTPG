@@ -5,9 +5,9 @@
 Une app Android simple et rapide pour les bus et trams de Genève.
 
 > App non officielle, sans lien avec les Transports Publics Genevois (TPG).
-> Données : [transport.opendata.ch](https://transport.opendata.ch) ; positions des quais
-> © [contributeurs OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL), via OpenFreeMap
-> (`tools/build_quays.py`).
+> Données : [transport.opendata.ch](https://transport.opendata.ch) (horaires en temps réel),
+> [open data TPG](https://opendata.tpg.ch) (arrêts, quais et lignes par quai, `tools/build_stops.py`
+> et `tools/build_quays.py`). Fond de carte © OpenFreeMap / [contributeurs OpenStreetMap](https://www.openstreetmap.org/copyright).
 
 <p>
 <img src="docs/screenshots/0-accueil.png" width="180">

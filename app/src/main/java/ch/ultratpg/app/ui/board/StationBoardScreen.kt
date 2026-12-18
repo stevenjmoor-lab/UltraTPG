@@ -1,5 +1,9 @@
 package ch.ultratpg.app.ui.board
 
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
+import androidx.compose.runtime.LaunchedEffect
+import ch.ultratpg.app.ui.components.nearestQuay
+import ch.ultratpg.app.ui.components.openWalkTo
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -117,6 +121,10 @@ fun StationBoardScreen(
     val scope = rememberCoroutineScope()
     val now = rememberNow()
     var lineFilter by remember { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // L'arrêt avec ses quais (positions et lettres), pour « Y aller » avec Google Maps.
+    var station by remember { mutableStateOf<ch.ultratpg.app.data.Station?>(null) }
+    LaunchedEffect(stationId) { station = AppGraph.stops.byId(stationId) }
 
     val lines = remember(state.departures) {
         state.departures.map { it.line }.distinctBy { it.label }
@@ -130,6 +138,11 @@ fun StationBoardScreen(
                 title = { Text(stationName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
                 actions = {
+                    station?.let { st ->
+                        IconButton(onClick = { nearestQuay(st)?.let { openWalkTo(context, it) } }) {
+                            Icon(Icons.AutoMirrored.Filled.DirectionsWalk, "Y aller à pied (Google Maps)")
+                        }
+                    }
                     IconButton(onClick = onPlanFromHere) { Icon(Icons.Filled.Directions, "Itinéraire depuis ici") }
                     IconButton(onClick = {
                         scope.launch { AppGraph.store.toggleFavorite(FavoriteStation(stationId, stationName)) }
@@ -171,6 +184,19 @@ fun StationBoardScreen(
                     Icon(Icons.Filled.Schedule, null)
                     Spacer(Modifier.width(8.dp))
                     Text("Fiche horaire de la ligne $lf (toute la journée)")
+                }
+                // Le quai d'où part cette ligne (dans le sens du prochain bus).
+                val next = shown.firstOrNull()
+                val quay = station?.quayFor(next?.platform)
+                if (next != null && quay != null) {
+                    TextButton(
+                        onClick = { openWalkTo(context, quay) },
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.DirectionsWalk, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Aller au quai ${next.platform} (→ ${next.destination})", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
             PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = { vm.refresh() }, modifier = Modifier.fillMaxSize()) {

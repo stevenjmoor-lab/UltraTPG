@@ -10,15 +10,19 @@ data class Station(
     val distanceM: Int? = null,
     /** true = adresse ou lieu (pas d'id d'arrêt). */
     val isAddress: Boolean = false,
-    /** Position de chaque quai (OpenStreetMap). Vide = on n'a que le point central. */
+    /** Chaque quai physique (open data TPG). Vide = on n'a que le point central. */
     val quays: List<Quay> = emptyList(),
 ) {
     /** Où dessiner l'arrêt : chaque quai, ou à défaut le point central. */
     val points: List<Quay>
         get() = quays.ifEmpty { if (lat != null && lon != null) listOf(Quay(lat, lon)) else emptyList() }
+
+    /** Le quai d'où part un départ (« quai E »), s'il est connu. */
+    fun quayFor(platform: String?): Quay? = platform?.let { p -> quays.firstOrNull { p in it.letters } }
 }
 
-data class Quay(val lat: Double, val lon: Double)
+/** Un quai : sa position et les lettres de quai (A, B…) que donne l'horaire pour lui. */
+data class Quay(val lat: Double, val lon: Double, val letters: List<String> = emptyList())
 
 /** Type de véhicule, déduit du categoryCode de l'API. */
 enum class Mode { BUS, TRAM, TRAIN, BOAT, CABLEWAY, OTHER;

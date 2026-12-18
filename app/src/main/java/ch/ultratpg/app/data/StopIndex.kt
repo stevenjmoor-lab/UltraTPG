@@ -41,11 +41,15 @@ class StopIndex(private val context: Context) {
         }.also { stops = it }
     }
 
-    /** assets/tpg_quays.json (tools/build_quays.py) : les quais OpenStreetMap de chaque arrêt. */
+    /** assets/tpg_quays.json (tools/build_quays.py) : les quais de chaque arrêt et leurs lettres. */
     private fun loadQuays(): Map<String, List<Quay>> = runCatching {
         val text = context.assets.open("tpg_quays.json").bufferedReader().use { it.readText() }
         Json.parseToJsonElement(text).jsonObject.mapValues { (_, v) ->
-            v.jsonArray.map { p -> val a = p.jsonArray; Quay(a[0].jsonPrimitive.double, a[1].jsonPrimitive.double) }
+            v.jsonArray.map { p ->
+                val a = p.jsonArray
+                val letters = a.getOrNull(2)?.jsonPrimitive?.content.orEmpty().split('|').filter { it.isNotBlank() }
+                Quay(a[0].jsonPrimitive.double, a[1].jsonPrimitive.double, letters)
+            }
         }
     }.getOrDefault(emptyMap())
 
@@ -62,6 +66,8 @@ class StopIndex(private val context: Context) {
             .take(n)
             .map { (s, d) -> s.copy(distanceM = d.toInt()) }
             .toList()
+
+    suspend fun byId(id: String): Station? = all().firstOrNull { it.id == id }
 
     companion object {
         fun distanceTo(here: LatLon, s: Station): Double =

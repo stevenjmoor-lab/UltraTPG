@@ -1,128 +1,136 @@
 #!/usr/bin/env python3
 """
-Positions des quais (bus_stop / tram_stop) d'OpenStreetMap pour chaque arrêt TPG.
+Quais physiques de chaque arrêt TPG, avec la lettre de quai (A, B, …) que donne l'API.
 
-Les données TPG n'ont qu'un point par arrêt (au centre) ; OpenStreetMap a chaque quai.
-On lit les tuiles vectorielles OpenFreeMap (z14, celles qui contiennent un arrêt TPG),
-on rattache chaque quai à l'arrêt TPG du même nom le plus proche (< 400 m),
-et on écrit app/src/main/assets/tpg_quays.json : {"id_arrêt": [[lat, lon], ...]}.
+L'app affiche « quai E » pour chaque départ, mais ne savait pas OÙ est le quai E.
+Sources (open data TPG + transport.opendata.ch) :
+  1. jeu « arrets » : chaque quai physique (RIVE01, RIVE04…) et ses coordonnées ;
+  2. jeu « montees-mensuelles-par-arret-par-ligne » : les lignes qui partent de chaque quai ;
+  3. le tableau des départs de chaque arrêt : la lettre de quai et l'arrêt SUIVANT de chaque bus.
+Pour chaque lettre, on choisit le quai qui (a) est desservi par ses lignes,
+(b) est à droite du sens de marche vers l'arrêt suivant (on roule à droite),
+(c) est du côté de l'arrêt suivant. Puis chaque lettre reçoit un quai différent.
 
-Données © contributeurs OpenStreetMap (ODbL).
-Usage : pip install mapbox-vector-tile && python3 tools/build_quays.py
+Sortie : app/src/main/assets/tpg_quays.json
+  {"id_arrêt": [[lat, lon, "A|B"], ...]}   ("" = lettre inconnue)
+
+Usage : python3 tools/build_quays.py   (≈ 10 min : un appel par arrêt, en douceur)
 """
-import gzip, json, math, os, re, subprocess, sys, time, unicodedata
+import json, math, os, subprocess, sys, time
 from collections import defaultdict
 
-import mapbox_vector_tile as mvt
-
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-STOPS = os.path.join(ROOT, "app/src/main/assets/tpg_stops.json")
 OUT = os.path.join(ROOT, "app/src/main/assets/tpg_quays.json")
-CACHE = os.environ.get("TILE_CACHE", "/tmp/gebus-tiles")
-Z = 14
-MAX_M = 400
+CACHE = os.environ.get("QUAY_CACHE", "/tmp/gebus-quays")
+TPG = "https://opendata.tpg.ch/api/explore/v2.1/catalog/datasets"
+BOARD = ("https://transport.opendata.ch/v1/stationboard?id={id}&limit=80"
+         "&fields[]=stationboard/number&fields[]=stationboard/stop/platform"
+         "&fields[]=stationboard/passList/station/coordinate")
 
 
-def curl(url):
-    return subprocess.run(["curl", "-sfL", "-m", "30", url], check=True, capture_output=True).stdout
+def fetch(url, name):
+    path = os.path.join(CACHE, name)
+    if not os.path.exists(path):
+        data = subprocess.run(["curl", "-sfL", "-m", "120", "-A", "Gebus-build/1.0", url],
+                              check=True, capture_output=True).stdout
+        open(path, "wb").write(data)
+        time.sleep(0.4)  # services gratuits : on y va doucement
+    return json.load(open(path))
 
 
-def tile_of(lat, lon):
-    n = 2 ** Z
-    x = int((lon + 180) / 360 * n)
-    y = int((1 - math.log(math.tan(math.radians(lat)) + 1 / math.cos(math.radians(lat))) / math.pi) / 2 * n)
-    return x, y
+def xy(p, c):
+    """(lat, lon) → mètres (est, nord) autour de c."""
+    return ((p[1] - c[1]) * 111320 * math.cos(math.radians(c[0])), (p[0] - c[0]) * 111320)
 
 
-def to_latlon(x, y, px, py, ext):
-    n = 2 ** Z
-    lon = (x + px / ext) / n * 360 - 180
-    yy = y + (1 - py / ext)  # mapbox_vector_tile : origine en bas
-    lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * yy / n))))
-    return lat, lon
-
-
-def dist_m(a, b):
-    return math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 111320 * math.cos(math.radians(a[0])))
-
-
-def norm(s):
-    s = unicodedata.normalize("NFD", s.lower())
-    s = "".join(c for c in s if unicodedata.category(c) != "Mn")
-    return re.sub(r"[^a-z0-9]+", " ", s).strip()
-
-
-def short(name):
-    """« Bernex, Bernex-Mairie » → « mairie » ; « Genève, Rive » → « rive »."""
-    city, _, rest = name.partition(", ")
-    rest = rest or city
-    c, r = norm(city), norm(rest)
-    if r.startswith(c + " ") and len(r) > len(c) + 1:
-        r = r[len(c) + 1:]
-    return r
-
-
-def same_name(osm, tpg):
-    o, full, s = norm(osm), norm(tpg.replace(",", " ")), short(tpg)
-    if not o:
-        return False
-    if o in (s, full) or o == norm(tpg.partition(", ")[2]):
-        return True
-    # « Genève-Plage » / « Genève Plage », « Rive » / « Genève, Rive »…
-    return o.endswith(" " + s) or s.endswith(" " + o) or o.replace(" ", "") == s.replace(" ", "")
+def clamp(v):
+    return max(-1.0, min(1.0, v))
 
 
 def main():
-    stops = json.load(open(STOPS))
-    tj = json.loads(curl("https://tiles.openfreemap.org/planet"))
-    url = tj["tiles"][0]
-    tiles = sorted({tile_of(s[2], s[3]) for s in stops})
-    print(f"{len(stops)} arrêts, {len(tiles)} tuiles z{Z}", file=sys.stderr)
     os.makedirs(CACHE, exist_ok=True)
+    arrets = fetch(f"{TPG}/arrets/exports/json", "arrets.json")
+    rides = fetch(f"{TPG}/montees-mensuelles-par-arret-par-ligne/exports/json"
+                  "?select=ligne,arret_code_long,nb_de_montees&where=mois%3E%3Ddate%272026-09-01%27",
+                  "lignes_quais.json")
+    lines_of = defaultdict(set)
+    for r in rides:
+        if (r.get("nb_de_montees") or 0) > 0:
+            lines_of[r["arret_code_long"]].add(str(r["ligne"]))
 
-    quays = []  # (lat, lon, name, subclass)
-    for i, (x, y) in enumerate(tiles):
-        path = os.path.join(CACHE, f"{Z}_{x}_{y}.pbf")
-        if not os.path.exists(path):
-            open(path, "wb").write(curl(url.format(z=Z, x=x, y=y)))
-            time.sleep(0.2)  # service gratuit : on y va doucement
-        data = open(path, "rb").read()
-        if data[:2] == b"\x1f\x8b":
-            data = gzip.decompress(data)
-        layer = mvt.decode(data).get("poi")
-        if not layer:
+    # Quais par arrêt : actifs, ou au moins une montée récente.
+    quays = defaultdict(dict)
+    for a in arrets:
+        code, c, did = a.get("arretcodelong"), a.get("coordonnees"), a.get("codedidoc")
+        if not (code and c and did) or (a.get("actif") != "Y" and code not in lines_of):
             continue
-        for f in layer["features"]:
-            p = f["properties"]
-            if (p.get("class"), p.get("subclass")) not in (("bus", "bus_stop"), ("railway", "tram_stop")):
-                continue
-            if f["geometry"]["type"] != "Point" or not p.get("name"):
-                continue
-            lat, lon = to_latlon(x, y, *f["geometry"]["coordinates"], layer["extent"])
-            quays.append((lat, lon, p["name"], p["subclass"]))
-        if i % 25 == 0:
-            print(f"  {i}/{len(tiles)} tuiles, {len(quays)} quais", file=sys.stderr)
+        quays[str(did)][code] = (c["lat"], c["lon"])
 
-    out = defaultdict(list)
-    unmatched = 0
-    for lat, lon, name, _ in quays:
-        best = None
-        for s in stops:
-            d = dist_m((lat, lon), (s[2], s[3]))
-            if d <= MAX_M and same_name(name, s[1]) and (best is None or d < best[0]):
-                best = (d, s[0])
-        if best is None:
-            unmatched += 1
+    out, stats = {}, defaultdict(int)
+    ids = sorted(quays)
+    for i, sid in enumerate(ids):
+        qs = quays[sid]
+        if len(qs) == 1:
+            (lat, lon), = qs.values()
+            out[sid] = [[round(lat, 6), round(lon, 6), ""]]
             continue
-        pt = [round(lat, 6), round(lon, 6)]
-        # un quai bus et tram au même endroit : un seul point
-        if all(dist_m(pt, q) > 3 for q in out[best[1]]):
-            out[best[1]].append(pt)
+        try:
+            board = fetch(BOARD.format(id=sid), f"board_{sid}.json").get("stationboard") or []
+        except subprocess.CalledProcessError:
+            board = []
+            stats["sans tableau"] += 1
+        center = (sum(p[0] for p in qs.values()) / len(qs), sum(p[1] for p in qs.values()) / len(qs))
+        deps = defaultdict(list)  # lettre → [(ligne, arrêt suivant)]
+        for j in board:
+            plat = ((j.get("stop") or {}).get("platform") or "").strip()
+            pl = j.get("passList") or []
+            nxt = (pl[1].get("station") or {}).get("coordinate") if len(pl) > 1 else None
+            if plat and nxt and nxt.get("x"):
+                deps[plat].append((str(j.get("number") or ""), (nxt["x"], nxt["y"])))
 
-    covered = len(out)
+        # Lignes connues sur l'arrêt : une ligne absente des données de fréquentation
+        # (nuit, réseau français…) ne dit rien sur le quai, on ne la compte pas.
+        stop_lines = set().union(*(lines_of.get(c, set()) for c in qs))
+        scores = []
+        for plat, ds in deps.items():
+            for code, q in qs.items():
+                s = 0.0
+                for line, n in ds:
+                    known = lines_of.get(code)
+                    if known and line in stop_lines:
+                        s += 3 if line in known else -3
+                    hx, hy = xy(n, center)
+                    hl = math.hypot(hx, hy) or 1
+                    vx, vy = xy(q, center)
+                    side = (hx * vy - hy * vx) / hl  # < 0 : à droite du sens de marche
+                    s += clamp(-side / 8)
+                    dq = math.hypot(*xy(q, n))
+                    dmean = sum(math.hypot(*xy(o, n)) for o in qs.values()) / len(qs)
+                    s += clamp((dmean - dq) / 40)
+                scores.append((s / len(ds), plat, code))
+        scores.sort(reverse=True)
+        letters = defaultdict(list)
+        used_p, used_q = set(), set()
+        for s, plat, code in scores:  # un quai par lettre, le meilleur d'abord
+            if plat not in used_p and code not in used_q:
+                used_p.add(plat); used_q.add(code); letters[code].append(plat)
+        for s, plat, code in scores:  # plus de lettres que de quais : on partage
+            if plat not in used_p:
+                used_p.add(plat); letters[code].append(plat)
+        # contrôle : part des départs dont la ligne part bien du quai choisi
+        quay_of = {p: c for c, ps in letters.items() for p in ps}
+        for plat, ds in deps.items():
+            for line, _ in ds:
+                if lines_of.get(quay_of[plat]) and line in stop_lines:
+                    stats["ok" if line in lines_of[quay_of[plat]] else "ligne absente du quai"] += 1
+        out[sid] = [[round(q[0], 6), round(q[1], 6), "|".join(sorted(letters.get(code, [])))] for code, q in sorted(qs.items())]
+        if i % 50 == 0:
+            print(f"  {i}/{len(ids)} arrêts", file=sys.stderr)
+
     total = sum(len(v) for v in out.values())
-    print(f"{len(quays)} quais OSM, {total} rattachés à {covered}/{len(stops)} arrêts, {unmatched} sans arrêt TPG", file=sys.stderr)
-    json.dump(dict(sorted(out.items())), open(OUT, "w"), separators=(",", ":"))
+    lettered = sum(1 for v in out.values() for q in v if q[2])
+    print(f"{len(out)} arrêts, {total} quais dont {lettered} avec lettre ; contrôle lignes : {dict(stats)}", file=sys.stderr)
+    json.dump(dict(sorted(out.items())), open(OUT, "w", encoding="utf-8"), separators=(",", ":"), ensure_ascii=False)
 
 
 if __name__ == "__main__":

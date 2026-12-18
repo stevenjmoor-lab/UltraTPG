@@ -48,6 +48,19 @@ class StopIndexTest {
         assertTrue("à ${atQuay.distanceM} m", atQuay.distanceM!! <= 2)
     }
 
+    @Test fun quayLettersPointToTheRightQuay() = runBlocking {
+        val plainpalais = index.byId("8587907")!!
+        // Quai F = tram 1 (PLPA04), quai C = bus 17 (PLPA08) : deux quais différents.
+        val f = plainpalais.quayFor("F")!!
+        val c = plainpalais.quayFor("C")!!
+        assertTrue(f != c)
+        assertEquals(46.19, f.lat, 0.02)
+        assertEquals(null, plainpalais.quayFor("Z"))
+        val withLetters = index.all().sumOf { s -> s.quays.count { it.letters.isNotEmpty() } }
+        println("$withLetters quais avec leur lettre")
+        assertTrue(withLetters > 1500)
+    }
+
     @Test fun boundsOfCityCenter() = runBlocking {
         val visible = index.inBounds(46.195, 6.130, 46.215, 6.160)
         println("${visible.size} arrêts dans le centre-ville")
