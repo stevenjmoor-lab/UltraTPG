@@ -143,7 +143,14 @@ fun UltraTpgNavHost(
             }
         },
     ) { padding ->
-        NavHost(nav, startDestination = NearbyDest, modifier = Modifier.padding(bottom = padding.calculateBottomPadding())) {
+        NavHost(
+            nav, startDestination = NearbyDest, modifier = Modifier.padding(bottom = padding.calculateBottomPadding()),
+            // Pas de fondu entre les écrans : on passe directement de l'un à l'autre.
+            enterTransition = { androidx.compose.animation.EnterTransition.None },
+            exitTransition = { androidx.compose.animation.ExitTransition.None },
+            popEnterTransition = { androidx.compose.animation.EnterTransition.None },
+            popExitTransition = { androidx.compose.animation.ExitTransition.None },
+        ) {
             composable<NearbyDest> {
                 NearbyScreen(
                     onOpenStation = { id, name -> nav.navigate(BoardDest(id, name)) },
