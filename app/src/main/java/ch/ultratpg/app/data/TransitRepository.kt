@@ -9,12 +9,32 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import ch.ultratpg.app.data.api.StationboardResponse
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-class TransitRepository(private val api: TransportApi = TransportApi.create()) {
+/** Départs d'un arrêt ; [offline] = réseau indisponible, données enregistrées à [fetchedAt]. */
+data class Board(val departures: List<Departure>, val fetchedAt: Instant, val offline: Boolean)
+
+@Serializable
+private data class TimetableEntry(
+    val line: String,
+    val mode: String,
+    val destination: String,
+    val scheduled: Long,
+    val tripId: String? = null,
+    val tripDate: String? = null,
+)
+
+class TransitRepository(
+    private val api: TransportApi = TransportApi.create(),
+    private val disk: DiskCache = DiskCache(null),
+) {
 
     // Petit cache mémoire : l'API est partagée par des milliers d'apps,
     // le temps réel ne change que toutes les 30 s.
@@ -98,12 +118,35 @@ class TransitRepository(private val api: TransportApi = TransportApi.create()) {
     }
 
     suspend fun departures(stationId: String, force: Boolean = false): List<Departure> =
+        board(stationId, force).departures
+
+    /**
+     * Départs d'un arrêt. Sans réseau, reprend les derniers départs enregistrés sur le
+     * téléphone (ceux qui ne sont pas encore passés) plutôt que d'échouer.
+     */
+    suspend fun board(stationId: String, force: Boolean = false): Board =
         cached("sb:$stationId", 30_000L, force) {
-            val res = api.stationboard(stationId)
-            val stationName = res.station?.name ?: ""
-            res.stationboard.mapNotNull { it.toDeparture(stationId, stationName) }
-                .sortedBy { it.expected }
+            val name = "sb_$stationId"
+            try {
+                val res = api.stationboard(stationId, limit = 50)
+                disk.write(name, TransportApi.json.encodeToString(StationboardResponse.serializer(), res))
+                Board(res.toDepartures(stationId), Instant.now(), offline = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val (at, text) = disk.read(name) ?: throw e
+                val res = runCatching { TransportApi.json.decodeFromString(StationboardResponse.serializer(), text) }
+                    .getOrNull() ?: throw e
+                val left = res.toDepartures(stationId).filter { it.expected.isAfter(Instant.now().minusSeconds(30)) }
+                if (left.isEmpty()) throw e
+                Board(left, at, offline = true)
+            }
         }
+
+    private fun StationboardResponse.toDepartures(stationId: String): List<Departure> {
+        val stationName = station?.name ?: ""
+        return stationboard.mapNotNull { it.toDeparture(stationId, stationName) }.sortedBy { it.expected }
+    }
 
     /**
      * Fiche horaire : tous les passages d'une ligne à un arrêt pour une journée
@@ -112,6 +155,28 @@ class TransitRepository(private val api: TransportApi = TransportApi.create()) {
      */
     suspend fun timetable(stationId: String, line: String, date: LocalDate, force: Boolean = false): List<Departure> =
         cached("tt:$stationId:$line:$date", 60 * 60_000L, force) {
+            val name = "tt_${stationId}_${line}_$date"
+            try {
+                fetchTimetable(stationId, line, date).also { list ->
+                    val entries = list.map { TimetableEntry(it.line.label, it.line.mode.name, it.destination, it.scheduled.epochSecond, it.tripId, it.tripDate) }
+                    disk.write(name, TransportApi.json.encodeToString(ListSerializer(TimetableEntry.serializer()), entries))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Fiche déjà ouverte une fois : les horaires théoriques ne changent pas.
+                val (_, text) = disk.read(name) ?: throw e
+                runCatching { TransportApi.json.decodeFromString(ListSerializer(TimetableEntry.serializer()), text) }
+                    .getOrNull()?.map {
+                        val t = Instant.ofEpochSecond(it.scheduled)
+                        Departure(Line(it.line, runCatching { Mode.valueOf(it.mode) }.getOrDefault(Mode.BUS)), it.destination,
+                            t, t, null, null, false, it.tripId, it.tripDate, stationId, "")
+                    } ?: throw e
+            }
+        }
+
+    private suspend fun fetchTimetable(stationId: String, line: String, date: LocalDate): List<Departure> =
+        run {
             val zone = TimeUtils.ZONE
             val end = date.plusDays(1).atTime(3, 0).atZone(zone).toInstant()
             var from = date.atTime(4, 0).atZone(zone).toInstant()
@@ -123,12 +188,12 @@ class TransitRepository(private val api: TransportApi = TransportApi.create()) {
                 val res = api.stationboard(stationId, limit = 400, showCancelled = 0, datetime = dt)
                 val name = res.station?.name ?: ""
                 val all = res.stationboard.mapNotNull { it.toDeparture(stationId, name) }
-                if (all.isEmpty()) return@cached out.sortedBy { it.scheduled }
+                if (all.isEmpty()) return@run out.sortedBy { it.scheduled }
                 all.filter { it.line.label == line && it.scheduled < end }
                     .forEach { if (seen.add("${it.destination}|${it.scheduled}")) out += it }
                 val last = all.maxOf { it.scheduled }
                 // Plus d'avancée possible (arrêt sans départ après) : on s'arrête.
-                if (last <= from) return@cached out.sortedBy { it.scheduled }
+                if (last <= from) return@run out.sortedBy { it.scheduled }
                 from = last
             }
             out.sortedBy { it.scheduled }

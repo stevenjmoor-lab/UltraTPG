@@ -73,6 +73,7 @@ import ch.ultratpg.app.ui.TripDest
 import ch.ultratpg.app.ui.components.CenteredLoading
 import ch.ultratpg.app.ui.components.DepartureRow
 import ch.ultratpg.app.ui.components.MessageBox
+import ch.ultratpg.app.ui.components.OfflineBanner
 import ch.ultratpg.app.ui.components.StationSearchDialog
 import ch.ultratpg.app.ui.components.friendlyError
 import ch.ultratpg.app.ui.components.rememberNow
@@ -85,7 +86,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-data class NearbyStation(val station: Station, val departures: List<Departure>, val error: Boolean = false)
+data class NearbyStation(
+    val station: Station,
+    val departures: List<Departure>,
+    val error: Boolean = false,
+    val offlineSince: java.time.Instant? = null,
+)
 
 data class NearbyState(
     val hasPermission: Boolean = false,
@@ -133,7 +139,8 @@ class NearbyViewModel(app: Application) : AndroidViewModel(app) {
                 stations.map { st ->
                     async {
                         try {
-                            NearbyStation(st, AppGraph.repository.departures(st.id, force).filter { !it.cancelled })
+                            val b = AppGraph.repository.board(st.id, force)
+                            NearbyStation(st, b.departures.filter { !it.cancelled }, offlineSince = b.fetchedAt.takeIf { b.offline })
                         } catch (e: Exception) {
                             NearbyStation(st, emptyList(), error = true)
                         }
@@ -248,6 +255,7 @@ fun NearbyScreen(
                 else -> PullToRefreshBox(state.refreshing, onRefresh = { vm.refresh() }, Modifier.fillMaxSize()) {
                     LazyColumn(Modifier.fillMaxSize()) {
                         state.error?.let { item { MessageBox(it, actionLabel = "Réessayer", onAction = { vm.refresh() }) } }
+                        state.stations.mapNotNull { it.offlineSince }.minOrNull()?.let { item { OfflineBanner(it) } }
                         if (state.error == null && state.stations.isEmpty()) {
                             item { MessageBox("Aucun arrêt à proximité", icon = Icons.Filled.Place) }
                         }

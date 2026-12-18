@@ -30,7 +30,8 @@ data class WidgetContent(
         ) = WidgetContent(
             title = name,
             subtitle = (if (count > 1) "⭐ ${index + 1}/$count · " else "") +
-                (if (filtered) "directions choisies · " else "") + "màj $updated",
+                (if (filtered) "directions choisies · " else "") +
+                (if (updated.startsWith("hors ligne")) updated else "màj $updated"),
             rows = departures.filter { !it.cancelled }.map {
                 WidgetRow(it.line, it.destination, it.delayMin, TimeUtils.hhmm(it.expected))
             },

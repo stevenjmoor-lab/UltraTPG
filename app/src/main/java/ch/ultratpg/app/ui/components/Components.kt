@@ -214,3 +214,20 @@ fun friendlyError(e: Throwable): String = when (e) {
     is retrofit2.HttpException -> if (e.code() == 429) "Trop de requêtes, réessaie dans un instant" else "Erreur du serveur (${e.code()})"
     else -> "Une erreur est survenue"
 }
+
+/** Bandeau « hors ligne » : on montre les derniers départs enregistrés sur le téléphone. */
+@Composable
+fun OfflineBanner(since: Instant, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.CloudOff, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "Hors ligne · départs enregistrés à ${TimeUtils.hhmm(since)} (retards pas à jour)",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+    }
+}

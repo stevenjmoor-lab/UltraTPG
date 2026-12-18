@@ -35,32 +35,41 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         val suggestion = runCatching { activeSuggestion(ctx) }.getOrNull()
         val favorites = AppGraph.store.snapshotFavorites()
 
+        var offline = false
+        fun stamp(b: ch.ultratpg.app.data.Board) =
+            if (b.offline) "hors ligne · données de ${TimeUtils.hhmm(b.fetchedAt)}" else updated
+
         for (id in ids) {
             val content = try {
                 when {
                     suggestion != null -> WidgetContent.forSuggestion(suggestion, updated)
                     WidgetConfig.load(ctx, id) != null -> {
                         val cfg = WidgetConfig.load(ctx, id)!!
-                        val deps = AppGraph.repository.departures(cfg.stationId, force = false)
-                            .filter { it.expected.isAfter(Instant.now().minusSeconds(30)) && cfg.accepts(it) }
-                        WidgetContent.forStation(cfg.stationName, cfg.stationId, deps, 0, 1, updated,
+                        val b = AppGraph.repository.board(cfg.stationId, force = false)
+                        if (b.offline) offline = true
+                        val deps = b.departures.filter { it.expected.isAfter(Instant.now().minusSeconds(30)) && cfg.accepts(it) }
+                        WidgetContent.forStation(cfg.stationName, cfg.stationId, deps, 0, 1, stamp(b),
                             filtered = cfg.directions.isNotEmpty())
                     }
                     favorites.isEmpty() -> WidgetContent.NO_FAVORITES
                     else -> {
                         val idx = DeparturesWidget.favoriteIndex(ctx, id).mod(favorites.size)
                         val fav = favorites[idx]
-                        val deps = AppGraph.repository.departures(fav.id, force = false)
-                            .filter { it.expected.isAfter(Instant.now().minusSeconds(30)) }
-                        WidgetContent.forStation(fav.name, fav.id, deps, idx, favorites.size, updated)
+                        val b = AppGraph.repository.board(fav.id, force = false)
+                        if (b.offline) offline = true
+                        val deps = b.departures.filter { it.expected.isAfter(Instant.now().minusSeconds(30)) }
+                        WidgetContent.forStation(fav.name, fav.id, deps, idx, favorites.size, stamp(b))
                     }
                 }
             } catch (e: Exception) {
+                offline = true
                 WidgetContent(title = "UltraTPG", subtitle = "màj impossible · $updated", empty = friendlyError(e) + " — touche ↻ pour réessayer")
             }
             val h = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180)
             manager.updateAppWidget(id, WidgetRenderer.render(ctx, id, content, WidgetRenderer.rowsFor(h)))
         }
+        // Pas de réseau : nouvel essai dès que la connexion revient (au plus tôt dans 2 min).
+        if (offline) retryWhenOnline(ctx)
         return Result.success()
     }
 
@@ -84,6 +93,16 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             // Pas de travail « expedited » : avant Android 12 il exigerait une notif de service.
             val req = OneTimeWorkRequestBuilder<WidgetWorker>().build()
             WorkManager.getInstance(ctx).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, req)
+        }
+
+        private const val RETRY = "widget_retry"
+
+        fun retryWhenOnline(ctx: Context) {
+            val req = OneTimeWorkRequestBuilder<WidgetWorker>()
+                .setInitialDelay(2, TimeUnit.MINUTES)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork(RETRY, ExistingWorkPolicy.KEEP, req)
         }
 
         fun schedulePeriodic(ctx: Context) {

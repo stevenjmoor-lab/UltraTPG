@@ -53,6 +53,7 @@ import ch.ultratpg.app.ui.components.CenteredLoading
 import ch.ultratpg.app.ui.components.DepartureRow
 import ch.ultratpg.app.ui.components.LineBadge
 import ch.ultratpg.app.ui.components.MessageBox
+import ch.ultratpg.app.ui.components.OfflineBanner
 import ch.ultratpg.app.ui.components.friendlyError
 import ch.ultratpg.app.ui.components.rememberNow
 import kotlinx.coroutines.delay
@@ -66,6 +67,8 @@ data class BoardState(
     val loading: Boolean = true,
     val refreshing: Boolean = false,
     val error: String? = null,
+    /** Données enregistrées (pas de réseau) : heure d'enregistrement. */
+    val offlineSince: java.time.Instant? = null,
 )
 
 class StationBoardViewModel(private val stationId: String) : ViewModel() {
@@ -89,8 +92,8 @@ class StationBoardViewModel(private val stationId: String) : ViewModel() {
 
     private suspend fun load(force: Boolean) {
         try {
-            val deps = AppGraph.repository.departures(stationId, force)
-            _state.value = BoardState(deps, loading = false)
+            val b = AppGraph.repository.board(stationId, force)
+            _state.value = BoardState(b.departures, loading = false, offlineSince = b.fetchedAt.takeIf { b.offline })
         } catch (e: Exception) {
             _state.value = _state.value.copy(loading = false, refreshing = false, error = friendlyError(e))
         }
@@ -178,6 +181,7 @@ fun StationBoardScreen(
                     shown.isEmpty() ->
                         LazyColumn(Modifier.fillMaxSize()) { item { MessageBox("Aucun départ prévu", icon = Icons.Filled.EventBusy) } }
                     else -> LazyColumn(Modifier.fillMaxSize()) {
+                        state.offlineSince?.let { item { OfflineBanner(it) } }
                         state.error?.let { err ->
                             item { Text("⚠ $err — données peut-être pas à jour", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
                         }

@@ -77,11 +77,20 @@ interface TransportApi {
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(20, TimeUnit.SECONDS)
                 .addInterceptor { chain ->
-                    chain.proceed(
-                        chain.request().newBuilder()
-                            .header("User-Agent", "UltraTPG-Android/0.2")
-                            .build()
-                    )
+                    val req = chain.request().newBuilder().header("User-Agent", "UltraTPG-Android/0.2").build()
+                    // Sur téléphone, une requête échoue souvent pendant un passage wifi ↔ 4G ou au réveil
+                    // du réseau : on réessaie deux fois (0,5 s puis 1,5 s) avant d'abandonner.
+                    var attempt = 0
+                    while (true) {
+                        try {
+                            return@addInterceptor chain.proceed(req)
+                        } catch (e: java.io.IOException) {
+                            if (attempt >= 2 || chain.call().isCanceled()) throw e
+                            Thread.sleep(if (attempt == 0) 500L else 1_500L)
+                            attempt++
+                        }
+                    }
+                    @Suppress("UNREACHABLE_CODE") error("unreachable")
                 }
                 .build()
             return Retrofit.Builder()

@@ -78,4 +78,30 @@ class LiveApiTest {
         assertTrue("destination", deps.all { it.destination.isNotBlank() })
         println("Temps réel sur ${deps.count { it.hasRealtime }}/${deps.size} départs")
     }
+
+    /** Sans réseau : les derniers départs et fiches horaires enregistrés restent disponibles. */
+    @Test fun offlineFallback() = runBlocking {
+        val dir = java.nio.file.Files.createTempDirectory("offline").toFile()
+        val online = TransitRepository(disk = ch.ultratpg.app.data.DiskCache(dir))
+        val fresh = online.board("8587387")
+        val date = java.time.LocalDate.now(ch.ultratpg.app.data.TimeUtils.ZONE).plusDays(1)
+        val tt = online.timetable("8587907", "12", date) // Plainpalais
+        assertTrue(!fresh.offline && fresh.departures.isNotEmpty() && tt.isNotEmpty())
+
+        val noNet = object : ch.ultratpg.app.data.api.TransportApi {
+            private fun fail(): Nothing = throw java.net.UnknownHostException("transport.opendata.ch")
+            override suspend fun locationsByQuery(query: String, type: String) = fail()
+            override suspend fun locationsNear(lat: Double, lon: Double, type: String) = fail()
+            override suspend fun stationboard(id: String, limit: Int, showCancelled: Int, datetime: String?, fields: List<String>) = fail()
+            override suspend fun trip(id: String, date: String?) = fail()
+            override suspend fun connections(from: String, to: String, limit: Int, date: String?, time: String?, isArrivalTime: Int) = fail()
+        }
+        val offline = TransitRepository(noNet, ch.ultratpg.app.data.DiskCache(dir))
+        val b = offline.board("8587387")
+        println("Hors ligne : ${b.departures.size} départs enregistrés à ${b.fetchedAt}")
+        assertTrue(b.offline && b.departures.isNotEmpty())
+        assertTrue(offline.timetable("8587907", "12", date).size == tt.size)
+        // Arrêt jamais consulté : l'erreur remonte normalement.
+        assertTrue(runCatching { offline.board("8587057") }.isFailure)
+    }
 }
