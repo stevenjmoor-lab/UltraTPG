@@ -17,6 +17,7 @@ import ch.ultratpg.app.R
 import ch.ultratpg.app.data.Line
 import ch.ultratpg.app.data.Mode
 import ch.ultratpg.app.ui.components.lineColor
+import ch.ultratpg.app.ui.components.lineTextColor
 
 object WidgetRenderer {
 
@@ -82,7 +83,7 @@ object WidgetRenderer {
         val dm = ctx.resources.displayMetrics.density
         val h = (22 * dm).toInt()
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE
+            color = lineTextColor(line).toArgb()
             textSize = 13 * dm
             typeface = Typeface.DEFAULT_BOLD
         }
