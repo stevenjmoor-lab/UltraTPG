@@ -306,7 +306,12 @@ class TransitRepository(
             if (j == null) {
                 val minutes = ((sec.walk?.duration ?: 0) + 59) / 60
                 // Une "marche" de 0 min entre deux quais n'apporte rien.
-                if (minutes <= 0) null else Leg.Walk(minutes, sec.arrival?.station?.name?.let(::cleanName)?.let(::tidyStopName))
+                if (minutes <= 0) null else Leg.Walk(
+                    minutes,
+                    sec.arrival?.station?.name?.let(::cleanName)?.let(::tidyStopName),
+                    sec.arrival?.station?.coordinate?.x,
+                    sec.arrival?.station?.coordinate?.y,
+                )
             } else {
                 val dep = sec.departure ?: return@mapNotNull null
                 val arr = sec.arrival ?: return@mapNotNull null

@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SwapVert
@@ -140,7 +139,6 @@ fun PlanScreen(request: PlanDest, onOpenTrip: (TripDest) -> Unit) {
     var picking by remember { mutableStateOf<String?>(null) } // "from" | "to"
     var timeDialog by remember { mutableStateOf(false) }
     val now = rememberNow()
-    val context = androidx.compose.ui.platform.LocalContext.current
 
     LaunchedEffect(request) {
         if (request.fromId != null && request.fromName != null) vm.setFrom(Endpoint(request.fromName, request.fromId))
@@ -219,10 +217,7 @@ fun PlanScreen(request: PlanDest, onOpenTrip: (TripDest) -> Unit) {
                     val list = state.results!!
                     items(list.size) { i ->
                         // Liste triée du plus court au plus long : on signale le premier.
-                        ConnectionCard(
-                            list[i], now, onOpenTrip, fastest = i == 0 && list.size > 1,
-                            onOpenInMaps = state.to?.let { to -> { openInMaps(context, state.from, to) } },
-                        )
+                        ConnectionCard(list[i], now, onOpenTrip, fastest = i == 0 && list.size > 1)
                     }
                 }
             }
@@ -243,23 +238,12 @@ private fun EndpointRow(icon: androidx.compose.ui.graphics.vector.ImageVector, v
     }
 }
 
-/** Le même départ et la même arrivée, en transports publics dans Google Maps. */
-private fun openInMaps(ctx: android.content.Context, from: Endpoint?, to: Endpoint) {
-    fun point(e: Endpoint): String = if (COORD.matches(e.query)) e.query else e.label.dropWhile { !it.isLetterOrDigit() }.trim()
-    val origin = from?.takeIf { it.label != "Ma position" && it.query.isNotEmpty() }?.let(::point)
-    ch.ultratpg.app.ui.components.openTransitInMaps(ctx, origin, point(to))
-}
-
-private val COORD = Regex("^-?\\d+\\.\\d+,-?\\d+\\.\\d+$")
-
 @Composable
 fun ConnectionCard(
     c: Connection,
     now: Instant,
     onOpenTrip: (TripDest) -> Unit,
     fastest: Boolean = false,
-    /** Trajet choisi (carte ouverte) : bouton pour basculer sur Google Maps. */
-    onOpenInMaps: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -328,14 +312,7 @@ fun ConnectionCard(
             }
             AnimatedVisibility(expanded) {
                 Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    onOpenInMaps?.let { open ->
-                        androidx.compose.material3.FilledTonalButton(onClick = open, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Filled.Map, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Ouvrir dans Google Maps")
-                        }
-                    }
-                    c.legs.forEach { leg -> LegDetail(leg, onOpenTrip) }
+                    c.legs.forEachIndexed { i, leg -> LegDetail(leg, c.legs.getOrNull(i - 1), c.legs.getOrNull(i + 1), onOpenTrip) }
                 }
             }
         }
@@ -343,12 +320,48 @@ fun ConnectionCard(
 }
 
 @Composable
-private fun LegDetail(leg: Leg, onOpenTrip: (TripDest) -> Unit) {
+private fun WalkButton(label: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 28.dp, end = 0.dp, top = 0.dp, bottom = 0.dp)) {
+        Icon(Icons.AutoMirrored.Filled.DirectionsWalk, null, Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+private fun LegDetail(leg: Leg, prev: Leg?, next: Leg?, onOpenTrip: (TripDest) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    /** Google Maps à pied jusqu'au quai de ce bus (le bon quai si on le connaît). */
+    fun walkToQuay(r: Leg.Ride, fallback: Pair<Double, Double>? = null) {
+        scope.launch {
+            val st = r.fromStationId?.let { AppGraph.stops.byId(it) }
+            val quay = st?.quayFor(r.platform) ?: st?.let { nearestQuay(it) }
+            when {
+                quay != null -> openWalkTo(context, quay)
+                fallback != null -> openWalkTo(context, fallback.first, fallback.second)
+            }
+        }
+    }
     when (leg) {
-        is Leg.Walk -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.AutoMirrored.Filled.DirectionsWalk, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(8.dp))
-            Text("Marche ${leg.minutes} min" + (leg.toName?.let { " jusqu'à $it" } ?: ""), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        is Leg.Walk -> Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.AutoMirrored.Filled.DirectionsWalk, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(8.dp))
+                Text("Marche ${leg.minutes} min" + (leg.toName?.let { " jusqu'à $it" } ?: ""), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // Les bouts à pied dans Google Maps : jusqu'au quai du bus suivant, ou jusqu'à la destination.
+            val point = leg.toLat?.let { la -> leg.toLon?.let { lo -> la to lo } }
+            val nextRide = next as? Leg.Ride
+            // La 1re marche a déjà son bouton en haut de la carte : pas de doublon.
+            if ((nextRide != null && prev != null) || (nextRide == null && point != null)) {
+                WalkButton(
+                    when {
+                        nextRide != null -> "Aller à l'arrêt ${nextRide.fromName.substringAfter(", ")}" + (nextRide.platform?.let { " · quai $it" } ?: "")
+                        else -> "Aller à pied jusqu'à l'arrivée"
+                    },
+                ) { if (nextRide != null) walkToQuay(nextRide, point) else point?.let { openWalkTo(context, it.first, it.second) } }
+            }
         }
         is Leg.Ride -> Row(
             Modifier.fillMaxWidth().let { m ->
@@ -364,6 +377,10 @@ private fun LegDetail(leg: Leg, onOpenTrip: (TripDest) -> Unit) {
                     Text("→ ${leg.destination}", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Text("${TimeUtils.hhmm(leg.departure)}  ${leg.fromName}" + (leg.platform?.let { " (quai $it)" } ?: ""), fontWeight = FontWeight.Medium)
+                // Changement sans marche indiquée (même arrêt, autre quai) : on aide quand même à trouver le quai.
+                if (prev is Leg.Ride && leg.platform != null && leg.platform != prev.platform) {
+                    WalkButton("Aller au quai ${leg.platform}") { walkToQuay(leg) }
+                }
                 Text("${leg.stopCount} arrêt(s)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("${TimeUtils.hhmm(leg.arrival)}  ${leg.toName}", fontWeight = FontWeight.Medium)
                 if (leg.tripId != null) Text("Suivre ce véhicule ›", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)

@@ -103,7 +103,8 @@ data class VehicleEstimate(
 }
 
 sealed interface Leg {
-    data class Walk(val minutes: Int, val toName: String?) : Leg
+    /** [toLat]/[toLon] : où mène la marche (l'arrêt ou la destination), si l'API le donne. */
+    data class Walk(val minutes: Int, val toName: String?, val toLat: Double? = null, val toLon: Double? = null) : Leg
     data class Ride(
         val line: Line,
         val destination: String,

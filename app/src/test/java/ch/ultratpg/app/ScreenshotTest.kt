@@ -157,6 +157,10 @@ class ScreenshotTest {
         }
         waitFor(5_000) { has("Itinéraire") }
         save("3-itineraire")
+        // Trajet ouvert : les bouts à pied ont leur lien Google Maps.
+        rule.onAllNodes(hasText("min", substring = true)).onFirst().performClick()
+        waitFor(3_000) { has("Marche") }
+        save("3b-itineraire-detail")
     }
 
     @Test fun favorites() {
@@ -355,16 +359,6 @@ class ScreenshotTest {
         // Directement l'itinéraire de ma position jusqu'à l'adresse.
         waitFor(5_000) { planned != null }
         org.junit.Assert.assertTrue(planned!!.contains("Rue de Lausanne 107"))
-    }
-
-    @Test fun transitInGoogleMaps() {
-        val app = rule.activity.application
-        ch.ultratpg.app.ui.components.openTransitInMaps(app, null, "46.223200,6.119700")
-        val sent = org.robolectric.Shadows.shadowOf(app).nextStartedActivity
-        org.junit.Assert.assertEquals(
-            "https://www.google.com/maps/dir/?api=1&destination=46.223200%2C6.119700&travelmode=transit",
-            sent.dataString,
-        )
     }
 
     @Test fun recentSearches() {
