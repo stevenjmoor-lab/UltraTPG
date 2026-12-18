@@ -1,17 +1,29 @@
 package ch.ultratpg.app.ui.map
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.filled.Directions
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.text.style.TextOverflow
+import ch.ultratpg.app.ui.TripDest
+import ch.ultratpg.app.ui.components.DepartureRow
+import ch.ultratpg.app.ui.nearby.NearbyStation
+import ch.ultratpg.app.ui.nearby.StationCard
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.foundation.shape.RoundedCornerShape
 import ch.ultratpg.app.ui.components.StationSearchDialog
 import ch.ultratpg.app.location.LatLon
 import org.maplibre.android.geometry.LatLngBounds
-import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
-import ch.ultratpg.app.ui.components.nearestQuay
-import ch.ultratpg.app.ui.components.openWalkTo
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,7 +80,12 @@ import org.maplibre.android.maps.MapLibreMap
  * Toucher un arrêt affiche ses prochains départs.
  */
 @Composable
-fun MapScreen(onOpenStation: (String, String) -> Unit) {
+fun MapScreen(
+    onOpenStation: (String, String) -> Unit,
+    onOpenTrip: (TripDest) -> Unit = {},
+    /** Itinéraire depuis ma position jusqu'à cet arrêt ou cette adresse. */
+    onPlanTo: (Station) -> Unit = {},
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -87,6 +104,9 @@ fun MapScreen(onOpenStation: (String, String) -> Unit) {
 
     val live by rememberLiveLocation()
     var searching by remember { mutableStateOf(false) }
+    /** Adresse cherchée : la fiche montre les arrêts proches, comme l'accueil. */
+    var target by remember { mutableStateOf<Station?>(null) }
+    var targetStops by remember { mutableStateOf<List<NearbyStation>?>(null) }
     var pinMarker by remember { mutableStateOf<Marker?>(null) }
     val sheetPx = with(androidx.compose.ui.platform.LocalDensity.current) { 330.dp.roundToPx() }
     val edgePx = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.roundToPx() }
@@ -107,19 +127,41 @@ fun MapScreen(onOpenStation: (String, String) -> Unit) {
      * « Où vas-tu ? » : un arrêt → on y va et on ouvre ses départs ;
      * une adresse → épingle rouge, et on se centre sur l'arrêt le plus proche.
      */
-    fun focusOn(place: Station) = scope.launch {
-        val m = map ?: return@launch
-        pinMarker?.let { m.removeMarker(it) }
+    fun clearTarget() {
+        target = null
+        targetStops = null
+        pinMarker?.let { map?.removeMarker(it) }
         pinMarker = null
-        val stop = if (!place.isAddress && place.id.isNotEmpty()) AppGraph.stops.byId(place.id) ?: place
-        else if (place.lat != null && place.lon != null) AppGraph.stops.nearest(LatLon(place.lat, place.lon), n = 1, maxM = 1500).firstOrNull()
-        else null
-        val pts = mutableListOf<LatLng>()
+    }
+
+    fun focusOn(place: Station) = scope.launch {
+        // La carte peut ne pas être encore prête : la fiche s'affiche quand même.
+        val m = map
+        clearTarget()
         if (place.isAddress && place.lat != null && place.lon != null) {
-            val p = LatLng(place.lat, place.lon)
-            pinMarker = m.addMarker(MarkerOptions().position(p).title(place.name).icon(MapIcons.pin(context)))
-            pts += p
+            // Adresse : les 4 arrêts les plus proches et leurs départs, comme l'accueil.
+            target = place
+            val near = AppGraph.stops.nearest(LatLon(place.lat, place.lon), n = 4, maxM = 1500)
+            stations = (stations + near).distinctBy { it.id }
+            val pin = LatLng(place.lat, place.lon)
+            if (m != null) {
+                pinMarker = m.addMarker(MarkerOptions().position(pin).title(place.name).icon(MapIcons.pin(context)))
+                frame(m, listOf(pin) + near.take(2).flatMap { st -> st.points.map { LatLng(it.lat, it.lon) } })
+            }
+            targetStops = coroutineScope {
+                near.map { st ->
+                    async {
+                        runCatching { AppGraph.repository.board(st.id) }.fold(
+                            { b -> NearbyStation(st, b.departures.filter { !it.cancelled }, offlineSince = b.fetchedAt.takeIf { b.offline }) },
+                            { NearbyStation(st, emptyList(), error = true) },
+                        )
+                    }
+                }.awaitAll()
+            }.filter { it.departures.isNotEmpty() || it.error }
+            return@launch
         }
+        val stop = if (place.id.isNotEmpty()) AppGraph.stops.byId(place.id) ?: place else null
+        val pts = mutableListOf<LatLng>()
         if (stop != null) {
             stations = (stations + stop).distinctBy { it.id }
             selectedQuay = null
@@ -127,7 +169,7 @@ fun MapScreen(onOpenStation: (String, String) -> Unit) {
             selected = stop
             pts += stop.points.map { LatLng(it.lat, it.lon) }
         }
-        frame(m, pts)
+        m?.let { frame(it, pts) }
     }
 
     if (searching) {
@@ -163,6 +205,7 @@ fun MapScreen(onOpenStation: (String, String) -> Unit) {
             }
             m.setOnMarkerClickListener { marker ->
                 markerToStation[marker.id]?.let {
+                    clearTarget()
                     selectedQuay = markerToQuay[marker.id]
                     allQuays = false
                     selected = it
@@ -225,56 +268,89 @@ fun MapScreen(onOpenStation: (String, String) -> Unit) {
             }
         }
 
-        FloatingActionButton(
-            onClick = { centerOnMe(animate = true) },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).padding(bottom = if (selected != null) 260.dp else 0.dp),
-        ) { Icon(Icons.Filled.MyLocation, "Ma position") }
+        // En bas : le bouton « ma position » au-dessus de la fiche (arrêt ou adresse cherchée).
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            FloatingActionButton(
+                onClick = { centerOnMe(animate = true) },
+                modifier = Modifier.align(Alignment.End).padding(16.dp),
+            ) { Icon(Icons.Filled.MyLocation, "Ma position") }
 
-        selected?.let { s ->
-            Card(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(s.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { selected = null }) { Icon(Icons.Filled.Close, "Fermer") }
-                    }
-                    val q = selectedQuay
-                    val letters = q?.letters.orEmpty()
-                    val byQuay = letters.isNotEmpty() && !allQuays
-                    if (letters.isNotEmpty()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                if (byQuay) "Quai ${letters.joinToString(" · ")}" else "Tous les quais",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = { allQuays = !allQuays }) { Text(if (byQuay) "Tous les quais" else "Ce quai seulement") }
+            val t = target
+            if (t != null) {
+                // Comme l'accueil : « Arrêts proches de … », Y aller = itinéraire, et les départs.
+                Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+                    Column(Modifier.heightIn(max = 440.dp)) {
+                        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Place, null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Arrêts proches de", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(t.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            TextButton(onClick = { onPlanTo(t) }) {
+                                Icon(Icons.Filled.Directions, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Y aller")
+                            }
+                            IconButton(onClick = { clearTarget() }) { Icon(Icons.Filled.Close, "Fermer") }
                         }
-                    }
-                    val deps = selectedDeps?.let { all -> (if (byQuay) all.filter { it.platform in letters } else all).take(5) }
-                    when {
-                        deps == null -> Text("Chargement…")
-                        deps.isEmpty() -> Text(if (byQuay) "Aucun départ prévu depuis ce quai" else "Aucun départ prévu")
-                        else -> deps.forEach { d ->
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                LineBadge(d.line)
-                                Text(d.destination, Modifier.weight(1f), maxLines = 1)
-                                if (!byQuay) d.platform?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                Text(TimeUtils.countdown(d.expected, now), fontWeight = FontWeight.Bold)
+                        val list = targetStops
+                        when {
+                            list == null -> Text("Chargement…", Modifier.padding(16.dp))
+                            list.isEmpty() -> Text("Aucun arrêt TPG à moins de 1,5 km", Modifier.padding(16.dp))
+                            else -> LazyColumn {
+                                items(list) { ns -> StationCard(ns, now, onOpenStation, onOpenTrip) }
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        // Google Maps à pied jusqu'au quai touché (ou le plus proche de moi).
-                        OutlinedButton(
-                            onClick = { (q ?: nearestQuay(s, live))?.let { openWalkTo(context, it) } },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.DirectionsWalk, null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Y aller")
+                }
+            } else selected?.let { s ->
+                Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+                    Column(Modifier.padding(vertical = 8.dp)) {
+                        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(s.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                s.distanceM?.let {
+                                    Text("à $it m · ~${((it + 79) / 80).coerceAtLeast(1)} min à pied", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            IconButton(onClick = { selected = null }) { Icon(Icons.Filled.Close, "Fermer") }
                         }
-                        Button(onClick = { onOpenStation(s.id, s.name) }, modifier = Modifier.weight(1f)) { Text("Tous les départs") }
+                        val q = selectedQuay
+                        val letters = q?.letters.orEmpty()
+                        val byQuay = letters.isNotEmpty() && !allQuays
+                        if (letters.isNotEmpty()) {
+                            Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    if (byQuay) "Quai ${letters.joinToString(" · ")}" else "Tous les quais",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = { allQuays = !allQuays }) { Text(if (byQuay) "Tous les quais" else "Ce quai seulement") }
+                            }
+                        }
+                        val deps = selectedDeps?.let { all -> (if (byQuay) all.filter { it.platform in letters } else all).take(4) }
+                        when {
+                            deps == null -> Text("Chargement…", Modifier.padding(16.dp))
+                            deps.isEmpty() -> Text(if (byQuay) "Aucun départ prévu depuis ce quai" else "Aucun départ prévu", Modifier.padding(16.dp))
+                            // Mêmes lignes de départ que l'accueil (heure, quai, retard, compte à rebours).
+                            else -> deps.forEachIndexed { i, d ->
+                                if (i > 0) HorizontalDivider(Modifier.padding(start = 70.dp))
+                                DepartureRow(d, now, onClick = d.tripId?.let { id ->
+                                    { onOpenTrip(TripDest(id, d.tripDate, d.line.label, d.destination, s.id)) }
+                                })
+                            }
+                        }
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // Y aller = l'itinéraire depuis ma position : quel bus prendre et où.
+                            OutlinedButton(onClick = { onPlanTo(s) }, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Filled.Directions, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Y aller")
+                            }
+                            Button(onClick = { onOpenStation(s.id, s.name) }, modifier = Modifier.weight(1f)) { Text("Tous les départs") }
+                        }
                     }
                 }
             }

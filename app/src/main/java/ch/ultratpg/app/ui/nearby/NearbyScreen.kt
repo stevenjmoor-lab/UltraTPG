@@ -328,7 +328,7 @@ fun NearbyScreen(
 }
 
 @Composable
-private fun StationCard(
+internal fun StationCard(
     ns: NearbyStation,
     now: java.time.Instant,
     onOpenStation: (String, String) -> Unit,

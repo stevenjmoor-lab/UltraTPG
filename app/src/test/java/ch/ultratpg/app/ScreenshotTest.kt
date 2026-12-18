@@ -412,4 +412,20 @@ class ScreenshotTest {
         org.junit.Assert.assertEquals("smsto:788", sent.dataString)
         org.junit.Assert.assertEquals("tpg1", sent.getStringExtra("sms_body"))
     }
+
+    @Test fun mapSearchAddress() {
+        var planned: String? = null
+        show { ch.ultratpg.app.ui.map.MapScreen({ _, _ -> }, {}, onPlanTo = { planned = it.name }) }
+        waitFor(5_000) { has("Où vas-tu") }
+        rule.onAllNodes(hasText("Où vas-tu", substring = true)).onFirst().performClick()
+        waitFor(5_000) { has("Adresse, lieu ou arrêt") }
+        rule.onNode(hasSetTextAction()).performTextInput("rue de lausanne 107")
+        waitFor(20_000) { has("Rue de Lausanne 107") }
+        rule.onAllNodes(hasText("Rue de Lausanne 107", substring = true)).onFirst().performClick()
+        waitFor(30_000) { has("Arrêts proches de") && has("min à pied") }
+        save("15-carte-adresse")
+        rule.onAllNodes(hasText("Y aller")).onFirst().performClick()
+        waitFor(2_000) { planned != null }
+        org.junit.Assert.assertTrue(planned!!.contains("Lausanne"))
+    }
 }

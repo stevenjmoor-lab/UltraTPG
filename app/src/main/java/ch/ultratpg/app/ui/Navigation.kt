@@ -157,7 +157,11 @@ fun UltraTpgNavHost(
             }
             composable<TicketDest> { ch.ultratpg.app.ui.ticket.TicketScreen() }
             composable<MapDest> {
-                MapScreen(onOpenStation = { id, name -> nav.navigate(BoardDest(id, name)) })
+                MapScreen(
+                    onOpenStation = { id, name -> nav.navigate(BoardDest(id, name)) },
+                    onOpenTrip = { nav.navigate(it) },
+                    onPlanTo = { t -> planTo(PlanDest(fromHere = true, toName = t.name, toLat = t.lat, toLon = t.lon)) },
+                )
             }
             composable<PlanDest> { entry ->
                 val r = entry.toRoute<PlanDest>()
