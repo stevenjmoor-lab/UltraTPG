@@ -38,6 +38,10 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         val favorites = AppGraph.store.snapshotFavorites()
 
         var offline = false
+        var nextGone: Instant? = null
+        fun shown(c: WidgetContent): WidgetContent = c.withoutGone(Instant.now()).also { k ->
+            k.firstDeparture()?.let { if (nextGone == null || it.isBefore(nextGone)) nextGone = it }
+        }
         fun stamp(b: ch.ultratpg.app.data.Board) =
             if (b.offline) "hors ligne · données de ${TimeUtils.hhmm(b.fetchedAt)}" else updated
 
@@ -49,7 +53,7 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
                         val cfg = WidgetConfig.load(ctx, id)!!
                         val b = AppGraph.repository.board(cfg.stationId, force = false)
                         if (b.offline) offline = true
-                        val deps = b.departures.filter { it.expected.isAfter(Instant.now().minusSeconds(30)) && cfg.accepts(it) }
+                        val deps = b.departures.filter { it.expected.isAfter(Instant.now()) && cfg.accepts(it) }
                         WidgetContent.forStation(cfg.stationName, cfg.stationId, deps, 0, 1, stamp(b),
                             filtered = cfg.directions.isNotEmpty())
                     }
@@ -59,7 +63,7 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
                         val fav = favorites[idx]
                         val b = AppGraph.repository.board(fav.id, force = false)
                         if (b.offline) offline = true
-                        val deps = b.departures.filter { it.expected.isAfter(Instant.now().minusSeconds(30)) }
+                        val deps = b.departures.filter { it.expected.isAfter(Instant.now()) }
                         WidgetContent.forStation(fav.name, fav.id, deps, idx, favorites.size, stamp(b))
                     }
                 }
@@ -68,7 +72,7 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
                 WidgetContent(title = "Gebus", subtitle = "màj impossible · $updated", empty = friendlyError(e) + " — touche ↻ pour réessayer")
             }
             val h = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180)
-            manager.updateAppWidget(id, WidgetRenderer.render(ctx, id, content, WidgetRenderer.rowsFor(h)))
+            manager.updateAppWidget(id, WidgetRenderer.render(ctx, id, shown(content), WidgetRenderer.rowsFor(h)))
         }
         // Widget « Trajet du jour » : arrêt du matin ou du soir selon l'heure.
         val nowZ = ZonedDateTime.now(TimeUtils.ZONE)
@@ -83,7 +87,7 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
                     val cfg = if (morning) dyn.morning else dyn.evening
                     val b = AppGraph.repository.board(cfg.stationId, force = false)
                     if (b.offline) offline = true
-                    val deps = b.departures.filter { it.expected.isAfter(Instant.now().minusSeconds(30)) && cfg.accepts(it) }
+                    val deps = b.departures.filter { it.expected.isAfter(Instant.now()) && cfg.accepts(it) }
                     val n = dyn.nextSwitch(nowZ)
                     if (nextSwitch == null || n.isBefore(nextSwitch)) nextSwitch = n
                     WidgetContent.forStation(cfg.stationName, cfg.stationId, deps, 0, 1, stamp(b), filtered = cfg.directions.isNotEmpty())
@@ -94,7 +98,7 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
                 WidgetContent(title = "Trajet du jour", subtitle = "màj impossible · $updated", empty = friendlyError(e) + " — touche ↻ pour réessayer")
             }
             val h = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180)
-            manager.updateAppWidget(id, WidgetRenderer.render(ctx, id, content, WidgetRenderer.rowsFor(h), DynamicConfigActivity::class.java))
+            manager.updateAppWidget(id, WidgetRenderer.render(ctx, id, shown(content), WidgetRenderer.rowsFor(h), DynamicConfigActivity::class.java))
         }
         nextSwitch?.let { scheduleAt(ctx, it) }
 
@@ -106,9 +110,12 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             }
             for (id in nearIds) {
                 val h = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180)
-                manager.updateAppWidget(id, WidgetRenderer.render(ctx, id, content, WidgetRenderer.rowsFor(h), NearbyConfigActivity::class.java))
+                manager.updateAppWidget(id, WidgetRenderer.render(ctx, id, shown(content), WidgetRenderer.rowsFor(h), NearbyConfigActivity::class.java))
             }
         }
+
+        // Redessine dès que le premier bus affiché est parti (sans attendre les 15 min).
+        nextGone?.let { scheduleTick(ctx, it) }
 
         // Pas de réseau : nouvel essai dès que la connexion revient (au plus tôt dans 2 min).
         if (offline) retryWhenOnline(ctx)
@@ -141,7 +148,7 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             var lastError: Exception? = null
             for (st in stops) {
                 val b = try { AppGraph.repository.board(st.id) } catch (e: Exception) { lastError = e; continue }
-                val deps = b.departures.filter { !it.cancelled && it.expected.isAfter(Instant.now().minusSeconds(30)) }
+                val deps = b.departures.filter { !it.cancelled && it.expected.isAfter(Instant.now()) }
                 if (deps.isEmpty()) continue
                 if (b.offline) onOffline()
                 val stamp = if (b.offline) "hors ligne · données de ${TimeUtils.hhmm(b.fetchedAt)}" else "màj $updated"
@@ -173,6 +180,20 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             WorkManager.getInstance(ctx).enqueueUniqueWork(SWITCH, ExistingWorkPolicy.REPLACE, req)
         }
 
+        private const val TICK = "widget_tick"
+
+        /**
+         * Mise à jour juste après le départ [at] : le bus parti disparaît et les
+         * horaires sont rafraîchis. Hors ligne, on redessine depuis le cache.
+         * Android peut retarder un peu ce réveil quand le téléphone dort, mais
+         * il passe dès que l'écran se rallume.
+         */
+        fun scheduleTick(ctx: Context, at: Instant) {
+            val delay = (at.toEpochMilli() - System.currentTimeMillis() + 5_000).coerceIn(60_000, 15 * 60_000L)
+            val req = OneTimeWorkRequestBuilder<WidgetWorker>().setInitialDelay(delay, TimeUnit.MILLISECONDS).build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork(TICK, ExistingWorkPolicy.REPLACE, req)
+        }
+
         fun retryWhenOnline(ctx: Context) {
             val req = OneTimeWorkRequestBuilder<WidgetWorker>()
                 .setInitialDelay(2, TimeUnit.MINUTES)
@@ -190,6 +211,7 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
 
         fun cancel(ctx: Context) {
             WorkManager.getInstance(ctx).cancelUniqueWork(PERIODIC)
+            WorkManager.getInstance(ctx).cancelUniqueWork(TICK)
         }
 
         /** Appelé au démarrage de l'app : relance le rafraîchissement si des widgets existent. */

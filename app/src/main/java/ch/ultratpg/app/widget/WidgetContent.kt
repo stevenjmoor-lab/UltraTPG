@@ -5,7 +5,8 @@ import ch.ultratpg.app.data.Line
 import ch.ultratpg.app.data.TimeUtils
 import ch.ultratpg.app.smart.Suggestion
 
-data class WidgetRow(val line: Line?, val text: String, val delayMin: Int?, val time: String)
+/** [at] = heure de départ réelle : la ligne disparaît du widget une fois passée. */
+data class WidgetRow(val line: Line?, val text: String, val delayMin: Int?, val time: String, val at: java.time.Instant? = null)
 
 /** Ce qu'affiche le widget, indépendamment d'Android (testable). */
 data class WidgetContent(
@@ -18,6 +19,16 @@ data class WidgetContent(
     val stationName: String? = null,
     val canCycle: Boolean = false,
 ) {
+    /** Sans les départs déjà partis à [now]. */
+    fun withoutGone(now: java.time.Instant): WidgetContent {
+        val kept = rows.filter { it.at == null || it.at.isAfter(now) }
+        if (kept.size == rows.size) return this
+        return copy(rows = kept, empty = empty ?: if (kept.isEmpty()) "Plus de départ affiché, touche ↻" else null)
+    }
+
+    /** Heure du premier départ affiché : c'est là qu'il faudra redessiner le widget. */
+    fun firstDeparture(): java.time.Instant? = rows.mapNotNull { it.at }.minOrNull()
+
     companion object {
         fun forStation(
             name: String,
@@ -33,7 +44,7 @@ data class WidgetContent(
                 (if (filtered) "directions choisies · " else "") +
                 (if (updated.startsWith("hors ligne")) updated else "màj $updated"),
             rows = departures.filter { !it.cancelled }.map {
-                WidgetRow(it.line, it.destination, it.delayMin, TimeUtils.hhmm(it.expected))
+                WidgetRow(it.line, it.destination, it.delayMin, TimeUtils.hhmm(it.expected), it.expected)
             },
             empty = if (departures.isEmpty()) (if (filtered) "Aucun départ prévu dans ces directions" else "Aucun départ prévu") else null,
             stationId = id,
@@ -51,6 +62,7 @@ data class WidgetContent(
                     text = (r?.fromName ?: "À pied") + " · arr. ${TimeUtils.hhmm(c.arrival)}",
                     delayMin = r?.delayMin,
                     time = TimeUtils.hhmm(r?.departure ?: c.departure),
+                    at = r?.departure ?: c.departure,
                 )
             },
             empty = if (s.connections.isEmpty()) "Aucune connexion trouvée" else null,

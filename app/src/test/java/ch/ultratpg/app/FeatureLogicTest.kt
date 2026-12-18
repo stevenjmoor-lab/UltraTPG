@@ -44,6 +44,19 @@ class FeatureLogicTest {
         assertEquals(listOf(null, "a"), rows.first().items.map { it.second })
     }
 
+    @Test fun widgetDropsGoneDepartures() {
+        val t = java.time.Instant.parse("2026-12-18T15:17:00Z")
+        fun row(min: Long) = ch.ultratpg.app.widget.WidgetRow(null, "Vernier", 0, "", t.plusSeconds(min * 60))
+        val c = ch.ultratpg.app.widget.WidgetContent("Champel", "", rows = listOf(row(-11), row(-2), row(6), row(13)))
+        val shown = c.withoutGone(t)
+        assertEquals(2, shown.rows.size)
+        assertEquals(t.plusSeconds(360), shown.firstDeparture())
+        // Tout est parti : un message plutôt qu'un widget vide.
+        val none = c.withoutGone(t.plusSeconds(3600))
+        assertEquals(0, none.rows.size)
+        org.junit.Assert.assertNotNull(none.empty)
+    }
+
     @Test fun widgetRowsFitHeight() {
         assertEquals(1, WidgetRenderer.rowsFor(80))
         assertEquals(2, WidgetRenderer.rowsFor(150))
