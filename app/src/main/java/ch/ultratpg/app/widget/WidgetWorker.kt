@@ -39,6 +39,13 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             val content = try {
                 when {
                     suggestion != null -> WidgetContent.forSuggestion(suggestion, updated)
+                    WidgetConfig.load(ctx, id) != null -> {
+                        val cfg = WidgetConfig.load(ctx, id)!!
+                        val deps = AppGraph.repository.departures(cfg.stationId, force = false)
+                            .filter { it.expected.isAfter(Instant.now().minusSeconds(30)) && cfg.accepts(it) }
+                        WidgetContent.forStation(cfg.stationName, cfg.stationId, deps, 0, 1, updated,
+                            filtered = cfg.directions.isNotEmpty())
+                    }
                     favorites.isEmpty() -> WidgetContent.NO_FAVORITES
                     else -> {
                         val idx = DeparturesWidget.favoriteIndex(ctx, id).mod(favorites.size)

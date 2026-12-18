@@ -267,4 +267,17 @@ class ScreenshotTest {
         icons.forEach { c.drawBitmap(it, x, 0f, null); x += it.width + 40 }
         File(outDir, "icones-carte.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+
+    @Test fun widgetConfig() {
+        runBlocking { AppGraph.store.toggleFavorite(FavoriteStation("8587387", "Genève, Bel-Air")) }
+        val deps = runBlocking { repo.departures("8587387") }
+        val pick = deps.first { it.line.label == "12" }
+        val cfg = ch.ultratpg.app.widget.WidgetConfig("8587387", "Genève, Bel-Air", listOf(ch.ultratpg.app.widget.WidgetConfig.key(pick)))
+        show { ch.ultratpg.app.widget.WidgetConfigScreen(cfg) {} }
+        waitFor(20_000) { has("direction(s) choisie") && !has("Chargement des lignes") && has("→") }
+        save("11-reglages-widget")
+        // Le filtre ne garde que la direction choisie.
+        val kept = deps.filter(cfg::accepts)
+        org.junit.Assert.assertTrue(kept.isNotEmpty() && kept.all { it.line.label == "12" && it.destination == pick.destination })
+    }
 }

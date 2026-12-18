@@ -32,6 +32,17 @@
             android:name=".smart.SmartTripActionReceiver"
             android:exported="false" />
 
+        <activity
+            android:name=".widget.WidgetConfigActivity"
+            android:exported="true"
+            android:label="Réglages du widget"
+            android:excludeFromRecents="true"
+            android:taskAffinity="ch.ultratpg.app.widgetconfig">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <receiver
             android:name=".widget.DeparturesWidget"
             android:exported="false"

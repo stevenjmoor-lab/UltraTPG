@@ -26,13 +26,15 @@ data class WidgetContent(
             index: Int,
             count: Int,
             updated: String,
+            filtered: Boolean = false,
         ) = WidgetContent(
             title = name,
-            subtitle = (if (count > 1) "⭐ ${index + 1}/$count · touche pour changer · " else "") + "màj $updated",
+            subtitle = (if (count > 1) "⭐ ${index + 1}/$count · " else "") +
+                (if (filtered) "directions choisies · " else "") + "màj $updated",
             rows = departures.filter { !it.cancelled }.map {
                 WidgetRow(it.line, it.destination, it.delayMin, TimeUtils.hhmm(it.expected))
             },
-            empty = if (departures.isEmpty()) "Aucun départ prévu" else null,
+            empty = if (departures.isEmpty()) (if (filtered) "Aucun départ prévu dans ces directions" else "Aucun départ prévu") else null,
             stationId = id,
             stationName = name,
             canCycle = count > 1,

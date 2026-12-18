@@ -11,4 +11,6 @@
     android:targetCellHeight="2"
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="0"
-    android:widgetCategory="home_screen" />
+    android:widgetCategory="home_screen"
+    android:configure="ch.ultratpg.app.widget.WidgetConfigActivity"
+    android:widgetFeatures="reconfigurable" />

@@ -32,6 +32,7 @@ class DeparturesWidget : AppWidgetProvider() {
         val p = prefs(context).edit()
         ids.forEach { p.remove(key(it)) }
         p.apply()
+        ids.forEach { WidgetConfig.delete(context, it) }
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, newOptions: Bundle) {
