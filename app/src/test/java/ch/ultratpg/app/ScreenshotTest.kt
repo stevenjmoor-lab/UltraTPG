@@ -325,4 +325,23 @@ class ScreenshotTest {
         waitFor(30_000) { has("Plainpalais") && has("Carte") }
         save("0-accueil")
     }
+
+    @Test fun homeAddressSearch() {
+        org.robolectric.Shadows.shadowOf(rule.activity.application).grantPermissions(
+            android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+        ch.ultratpg.app.location.LocationHelper.remember(ch.ultratpg.app.location.LatLon(46.1983, 6.1423))
+        var planned: String? = null
+        show { ch.ultratpg.app.ui.nearby.NearbyScreen({ _, _ -> }, {}, {}, {}, {}, onPlanTo = { planned = it.name }) }
+        waitFor(30_000) { has("Plainpalais") }
+        rule.onAllNodes(hasText("Où vas-tu", substring = true)).onFirst().performClick()
+        waitFor(5_000) { has("Adresse, lieu ou arrêt") }
+        rule.onNode(hasSetTextAction()).performTextInput("rue de lausanne 107")
+        waitFor(20_000) { has("Rue de Lausanne 107") }
+        rule.onAllNodes(hasText("Rue de Lausanne 107", substring = true)).onFirst().performClick()
+        waitFor(30_000) { has("Arrêts proches de") && has("Carte") && has("min à pied") }
+        save("0b-accueil-adresse")
+        rule.onAllNodes(hasText("Y aller")).onFirst().performClick()
+        waitFor(2_000) { planned != null }
+    }
 }

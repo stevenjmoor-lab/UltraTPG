@@ -74,4 +74,27 @@ object MapIcons {
             p.color = 0xFF1E88E5.toInt()
             c.drawCircle(px / 2, px / 2, 5.5f * d, p)
         }
+
+    /** Adresse cherchée : épingle rouge, la pointe sur la coordonnée. */
+    fun pin(ctx: Context, sizeDp: Int = 34): Icon =
+        build(ctx, "pin-$sizeDp", sizeDp) { c, px, d ->
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            val r = px * 0.34f
+            val cx = px / 2
+            val cy = r + 1.5f * d
+            val path = android.graphics.Path().apply {
+                moveTo(cx, px) // pointe = centre de l'image = coordonnée
+                lineTo(cx - r * 0.8f, cy + r * 0.6f)
+                lineTo(cx + r * 0.8f, cy + r * 0.6f)
+                close()
+            }
+            p.color = android.graphics.Color.WHITE
+            c.drawCircle(cx, cy, r + 1.5f * d, p)
+            c.drawPath(path, p)
+            p.color = 0xFFD32F2F.toInt()
+            c.drawCircle(cx, cy, r, p)
+            c.save(); c.scale(0.85f, 0.85f, cx, px - 2 * d); c.drawPath(path, p); c.restore()
+            p.color = android.graphics.Color.WHITE
+            c.drawCircle(cx, cy, r * 0.38f, p)
+        }
 }

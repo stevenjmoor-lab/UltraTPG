@@ -46,6 +46,8 @@ fun NearbyMap(
     onOpenStation: (String, String) -> Unit,
     onOpenMap: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Adresse cherchée : épinglée et la carte se cadre sur elle plutôt que sur toi. */
+    target: Station? = null,
 ) {
     val context = LocalContext.current
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -54,7 +56,9 @@ fun NearbyMap(
     val live by rememberLiveLocation()
     val primary = MaterialTheme.colorScheme.primary.toArgb()
     var framed by remember { mutableStateOf(false) }
-    val start = live ?: LocationHelper.recent() ?: LocationHelper.GENEVA
+    var pin by remember { mutableStateOf<Marker?>(null) }
+    val targetPos = target?.let { t -> if (t.lat != null && t.lon != null) LatLon(t.lat, t.lon) else null }
+    val start = targetPos ?: live ?: LocationHelper.recent() ?: LocationHelper.GENEVA
 
     Box(modifier.fillMaxWidth().height(210.dp).padding(horizontal = 12.dp).clip(RoundedCornerShape(20.dp))) {
         MapLibreView(Modifier.fillMaxWidth().height(210.dp), LatLng(start.lat, start.lon), 15.5, textureMode = true) { m ->
@@ -78,14 +82,16 @@ fun NearbyMap(
             val mk = m.addMarker(MarkerOptions().position(LatLng(s.lat!!, s.lon!!)).title(s.name).icon(icon))
             stopMarkers[mk.id] = s
         }
-        frame(m, live, stations)
+        pin?.let { m.removeMarker(it) }
+        pin = targetPos?.let { p -> m.addMarker(MarkerOptions().position(LatLng(p.lat, p.lon)).title(target!!.name).icon(MapIcons.pin(context))) }
+        frame(m, targetPos ?: live, stations)
         framed = true
     }
     // Ma position en direct.
     LaunchedEffect(map, live) {
         val m = map ?: return@LaunchedEffect
         meMarker = m.placeMe(context, meMarker, live)
-        if (!framed && live != null) frame(m, live, stations)
+        if (!framed && live != null && targetPos == null) frame(m, live, stations)
     }
 }
 

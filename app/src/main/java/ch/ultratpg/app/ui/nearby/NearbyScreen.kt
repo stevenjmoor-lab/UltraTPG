@@ -10,6 +10,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Directions
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SegmentedButton
@@ -69,6 +73,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import ch.ultratpg.app.AppGraph
 import ch.ultratpg.app.data.Departure
 import ch.ultratpg.app.data.Station
+import ch.ultratpg.app.location.LatLon
 import ch.ultratpg.app.location.LocationHelper
 import ch.ultratpg.app.ui.TripDest
 import ch.ultratpg.app.ui.components.CenteredLoading
@@ -100,6 +105,8 @@ data class NearbyState(
     val refreshing: Boolean = false,
     val stations: List<NearbyStation> = emptyList(),
     val error: String? = null,
+    /** Adresse cherchée : on montre les arrêts autour d'elle au lieu d'autour de toi. */
+    val target: Station? = null,
 )
 
 class NearbyViewModel(app: Application) : AndroidViewModel(app) {
@@ -107,19 +114,39 @@ class NearbyViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<NearbyState> = _state
     private var started = false
 
-    fun start() {
-        _state.value = _state.value.copy(hasPermission = LocationHelper.hasLocation(getApplication()))
-        if (started || !_state.value.hasPermission) {
-            if (!_state.value.hasPermission) _state.value = _state.value.copy(loading = false)
-            return
-        }
+    /** Arrêts autour d'une adresse ou d'un lieu cherché. */
+    fun searchAround(place: Station) {
+        _state.value = _state.value.copy(target = place, loading = true, stations = emptyList(), error = null)
+        ensureLoop()
+        viewModelScope.launch { load(force = false) }
+    }
+
+    /** Retour aux arrêts autour de ma position. */
+    fun clearTarget() {
+        _state.value = _state.value.copy(target = null, loading = _state.value.hasPermission, stations = emptyList(), error = null)
+        if (_state.value.hasPermission) viewModelScope.launch { load(force = false) }
+    }
+
+    private fun ensureLoop() {
+        if (started) return
         started = true
         viewModelScope.launch {
             while (isActive) {
-                load(force = false)
                 delay(30_000)
+                load(force = false)
             }
         }
+    }
+
+    fun start() {
+        _state.value = _state.value.copy(hasPermission = LocationHelper.hasLocation(getApplication()))
+        if (!_state.value.hasPermission) {
+            if (_state.value.target == null) _state.value = _state.value.copy(loading = false)
+            return
+        }
+        if (started) return
+        ensureLoop()
+        viewModelScope.launch { load(force = false) }
     }
 
     fun refresh() = viewModelScope.launch {
@@ -129,7 +156,9 @@ class NearbyViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun load(force: Boolean) {
         try {
-            val here = LocationHelper.current(getApplication(), maxAgeMs = 30_000) ?: run {
+            val target = _state.value.target
+            val here = target?.let { t -> LatLon(t.lat!!, t.lon!!) }
+                ?: LocationHelper.current(getApplication(), maxAgeMs = 30_000) ?: run {
                 _state.value = _state.value.copy(loading = false, refreshing = false, error = "Position indisponible. Le GPS est-il activé ?")
                 return
             }
@@ -148,7 +177,9 @@ class NearbyViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }.awaitAll()
             }.filter { it.departures.isNotEmpty() || it.error }
-            _state.value = NearbyState(hasPermission = true, loading = false, stations = withDeps)
+            // L'utilisateur a pu changer de recherche pendant le chargement.
+            if (_state.value.target != target) return
+            _state.value = _state.value.copy(loading = false, refreshing = false, stations = withDeps, error = null)
         } catch (e: Exception) {
             _state.value = _state.value.copy(loading = false, refreshing = false, error = friendlyError(e))
         }
@@ -164,6 +195,7 @@ fun NearbyScreen(
     onGoToPlace: (Place) -> Unit,
     onOpenPlaces: () -> Unit,
     onOpenMap: () -> Unit = {},
+    onPlanTo: (Station) -> Unit = {},
 ) {
     val vm: NearbyViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
@@ -184,9 +216,15 @@ fun NearbyScreen(
 
     if (searching) {
         StationSearchDialog(
-            title = "Rechercher un arrêt",
+            title = "Adresse, lieu ou arrêt",
+            addresses = true,
             onDismiss = { searching = false },
-            onPick = { searching = false; onOpenStation(it.id, it.name) },
+            onPick = {
+                searching = false
+                // Un arrêt : ses départs directement. Une adresse : les arrêts les plus proches.
+                if (!it.isAddress && it.id.isNotEmpty()) onOpenStation(it.id, it.name)
+                else if (it.lat != null && it.lon != null) vm.searchAround(it)
+            },
         )
     }
 
@@ -205,9 +243,11 @@ fun NearbyScreen(
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Search, null)
                     Spacer(Modifier.width(12.dp))
-                    Text("Rechercher un arrêt", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Où vas-tu ? Adresse, lieu, arrêt…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+
+            state.target?.let { t -> TargetBar(t, onPlan = { onPlanTo(t) }, onClear = { vm.clearTarget() }) }
 
             // Raccourcis : « Rentrer à la maison » en un tap, et la bascule Arrêts / Lignes.
             Row(
@@ -244,14 +284,14 @@ fun NearbyScreen(
             }
 
             // Petite carte : où sont les arrêts autour de toi.
-            if (state.hasPermission && state.stations.isNotEmpty()) {
+            if ((state.hasPermission || state.target != null) && state.stations.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                NearbyMap(state.stations.map { it.station }, onOpenStation, onOpenMap)
+                NearbyMap(state.stations.map { it.station }, onOpenStation, onOpenMap, target = state.target)
                 Spacer(Modifier.height(4.dp))
             }
 
             when {
-                !state.hasPermission -> MessageBox(
+                !state.hasPermission && state.target == null -> MessageBox(
                     "Active la localisation",
                     "Pour voir les arrêts autour de toi. Tu peux aussi chercher un arrêt ci-dessus.",
                     icon = Icons.Filled.LocationOff,
@@ -266,7 +306,12 @@ fun NearbyScreen(
                         state.error?.let { item { MessageBox(it, actionLabel = "Réessayer", onAction = { vm.refresh() }) } }
                         state.stations.mapNotNull { it.offlineSince }.minOrNull()?.let { item { OfflineBanner(it) } }
                         if (state.error == null && state.stations.isEmpty()) {
-                            item { MessageBox("Aucun arrêt à proximité", icon = Icons.Filled.Place) }
+                            item {
+                                MessageBox(
+                                    if (state.target != null) "Aucun arrêt TPG à moins de 1,5 km de cette adresse" else "Aucun arrêt à proximité",
+                                    icon = Icons.Filled.Place,
+                                )
+                            }
                         }
                         if (byLines) {
                             items(lineGroups) { g -> LineCard(g, now, onOpenTrip, onOpenTimetable) }
@@ -295,7 +340,7 @@ private fun StationCard(
             Column(Modifier.weight(1f)) {
                 Text(ns.station.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 ns.station.distanceM?.let {
-                    Text("à $it m · ~${(it / 80).coerceAtLeast(1)} min à pied", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("à $it m · ~${((it + 79) / 80).coerceAtLeast(1)} min à pied", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Tous les départs")
@@ -306,6 +351,31 @@ private fun StationCard(
             DepartureRow(dep, now, onClick = dep.tripId?.let { id ->
                 { onOpenTrip(TripDest(id, dep.tripDate, dep.line.label, dep.destination, ns.station.id)) }
             })
+        }
+    }
+}
+
+/** « Autour de : Rue X » avec l'itinéraire jusque-là et le retour à ma position. */
+@Composable
+private fun TargetBar(target: Station, onPlan: () -> Unit, onClear: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Place, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Arrêts proches de", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                Text(target.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+            TextButton(onClick = onPlan) {
+                Icon(Icons.Filled.Directions, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Y aller")
+            }
+            IconButton(onClick = onClear) { Icon(Icons.Filled.Close, "Revenir à ma position") }
         }
     }
 }

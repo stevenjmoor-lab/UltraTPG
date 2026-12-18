@@ -146,6 +146,7 @@ fun UltraTpgNavHost(
                     onGoToPlace = { p -> planTo(PlanDest(fromHere = true, toName = "${p.emoji} ${p.name}", toLat = p.lat, toLon = p.lon)) },
                     onOpenPlaces = { nav.navigate(PlacesDest) },
                     onOpenMap = { selectTab(MapDest) },
+                    onPlanTo = { t -> planTo(PlanDest(fromHere = true, toName = t.name, toLat = t.lat, toLon = t.lon)) },
                 )
             }
             composable<MapDest> {
