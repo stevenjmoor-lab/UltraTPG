@@ -1,0 +1,19 @@
+package ch.ultratpg.app
+
+import android.content.Context
+import ch.ultratpg.app.data.TransitRepository
+import ch.ultratpg.app.data.prefs.UserStore
+
+/** Mini « injection de dépendances » : une seule instance de chaque service. */
+object AppGraph {
+    lateinit var repository: TransitRepository
+        private set
+    lateinit var store: UserStore
+        private set
+
+    fun init(context: Context) {
+        if (::repository.isInitialized) return
+        repository = TransitRepository()
+        store = UserStore(context.applicationContext)
+    }
+}

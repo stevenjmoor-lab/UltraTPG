@@ -1,0 +1,87 @@
+package ch.ultratpg.app.ui.components
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import org.maplibre.android.annotations.Icon
+import org.maplibre.android.annotations.IconFactory
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+
+/** Fond de carte OpenStreetMap gratuit et sans clé (openfreemap.org). */
+const val MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+
+/**
+ * Carte MapLibre intégrée à Compose. [onReady] est appelé une fois la carte et son style chargés.
+ */
+@Composable
+fun MapLibreView(
+    modifier: Modifier,
+    center: LatLng,
+    zoom: Double,
+    onReady: (MapLibreMap) -> Unit,
+) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val mapView = remember {
+        MapView(context).apply {
+            onCreate(null)
+            getMapAsync { map ->
+                map.cameraPosition = CameraPosition.Builder().target(center).zoom(zoom).build()
+                map.uiSettings.isRotateGesturesEnabled = false
+                map.uiSettings.isAttributionEnabled = true
+                map.uiSettings.isLogoEnabled = false
+                map.setStyle(MAP_STYLE_URL) { onReady(map) }
+            }
+        }
+    }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> mapView.onStart()
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_STOP -> mapView.onStop()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        // Rattrape l'état courant si on arrive après ON_START / ON_RESUME.
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) mapView.onStart()
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) mapView.onResume()
+        onDispose {
+            lifecycle.removeObserver(observer)
+            mapView.onPause()
+            mapView.onStop()
+            mapView.onDestroy()
+        }
+    }
+    AndroidView(factory = { mapView }, modifier = modifier)
+}
+
+/** Pastille ronde colorée (arrêt, véhicule, position…). */
+fun dotIcon(context: android.content.Context, color: Int, sizeDp: Int = 16, ring: Boolean = true): Icon {
+    val density = context.resources.displayMetrics.density
+    val px = (sizeDp * density).toInt().coerceAtLeast(8)
+    val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    if (ring) {
+        p.color = android.graphics.Color.WHITE
+        c.drawCircle(px / 2f, px / 2f, px / 2f, p)
+    }
+    p.color = color
+    c.drawCircle(px / 2f, px / 2f, px / 2f - (if (ring) 2.5f * density else 0f), p)
+    return IconFactory.getInstance(context).fromBitmap(bmp)
+}

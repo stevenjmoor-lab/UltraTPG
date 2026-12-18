@@ -1,0 +1,209 @@
+package ch.ultratpg.app.data
+
+import ch.ultratpg.app.data.api.ConnectionDto
+import ch.ultratpg.app.data.api.JourneyDto
+import ch.ultratpg.app.data.api.LocationDto
+import ch.ultratpg.app.data.api.StopDto
+import ch.ultratpg.app.data.api.TransportApi
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+class TransitRepository(private val api: TransportApi = TransportApi.create()) {
+
+    // Petit cache mémoire : l'API est partagée par des milliers d'apps,
+    // le temps réel ne change que toutes les 30 s.
+    private data class Entry(val at: Long, val value: Any)
+    private val cache = HashMap<String, Entry>()
+    private val mutex = Mutex()
+
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun <T : Any> cached(key: String, ttlMs: Long, force: Boolean, load: suspend () -> T): T {
+        val now = System.currentTimeMillis()
+        if (!force) {
+            mutex.withLock { cache[key] }?.let { if (now - it.at < ttlMs) return it.value as T }
+        }
+        val value = load()
+        mutex.withLock { cache[key] = Entry(now, value) }
+        return value
+    }
+
+    suspend fun searchStations(query: String): List<Station> =
+        cached("q:${query.lowercase(Locale.ROOT)}", 10 * 60_000L, false) {
+            api.locationsByQuery(query).stations.mapNotNull { it.toStation() }
+        }
+
+    /** Adresses + lieux + arrêts, pour définir Maison / Travail. */
+    suspend fun searchAnyLocation(query: String): List<Station> =
+        cached("a:${query.lowercase(Locale.ROOT)}", 10 * 60_000L, false) {
+            api.locationsByQuery(query, type = "all").stations.mapNotNull { loc ->
+                val c = loc.coordinate
+                if (loc.name == null || c?.x == null || c.y == null) null
+                else Station(id = loc.id ?: "", name = loc.name, lat = c.x, lon = c.y)
+            }
+        }
+
+    suspend fun stationsNear(lat: Double, lon: Double): List<Station> {
+        // Arrondi ~100 m pour profiter du cache quand on bouge peu.
+        val key = "n:%.3f,%.3f".format(Locale.ROOT, lat, lon)
+        return cached(key, 5 * 60_000L, false) {
+            api.locationsNear(lat, lon).stations.mapNotNull { it.toStation() }
+        }
+    }
+
+    suspend fun departures(stationId: String, force: Boolean = false): List<Departure> =
+        cached("sb:$stationId", 30_000L, force) {
+            val res = api.stationboard(stationId)
+            val stationName = res.station?.name ?: ""
+            res.stationboard.mapNotNull { it.toDeparture(stationId, stationName) }
+                .sortedBy { it.expected }
+        }
+
+    suspend fun trip(tripId: String, date: String?, force: Boolean = false): TripDetail? =
+        cached("trip:$tripId:$date", 30_000L, force) {
+            val j = api.trip(tripId, date).trips.firstOrNull() ?: return@cached NoTrip
+            TripDetail(
+                line = j.line(),
+                destination = j.to ?: "",
+                stops = j.passList.map { it.toTripStop() },
+                cancelled = j.cancelled == true,
+            )
+        }.let { it as? TripDetail }
+
+    /**
+     * [from] / [to] : nom ou id d'arrêt, adresse, ou "lat,lon".
+     */
+    suspend fun connections(
+        from: String,
+        to: String,
+        at: Instant? = null,
+        isArrival: Boolean = false,
+        limit: Int = 5,
+        force: Boolean = false,
+    ): List<Connection> {
+        val date = at?.let { DATE.format(it.atZone(TimeUtils.ZONE).toLocalDate()) }
+        val time = at?.let { TIME.format(it.atZone(TimeUtils.ZONE).toLocalTime()) }
+        return cached("c:$from>$to@$date $time/$isArrival", 30_000L, force) {
+            api.connections(from, to, limit, date, time, if (isArrival) 1 else 0)
+                .connections.mapNotNull { it.toConnection() }
+        }
+    }
+
+    // ---- conversions -------------------------------------------------------
+
+    private object NoTrip
+
+    private fun LocationDto.toStation(): Station? {
+        val id = id ?: return null
+        val name = name ?: return null
+        return Station(id, name, coordinate?.x, coordinate?.y, distance?.toInt())
+    }
+
+    private fun JourneyDto.line(): Line {
+        val mode = Mode.from(categoryCode, category)
+        val label = number?.takeIf { it.isNotBlank() }
+            ?: name?.removePrefix(category ?: "")?.trim()?.takeIf { it.isNotBlank() }
+            ?: category ?: "?"
+        return Line(label, mode)
+    }
+
+    private fun JourneyDto.toDeparture(stationId: String, stationName: String): Departure? {
+        val s = stop ?: return null
+        val scheduled = s.departureTimestamp?.let { Instant.ofEpochSecond(it) }
+            ?: TimeUtils.parse(s.departure) ?: return null
+        val expected = TimeUtils.parse(s.prognosis?.departure)
+        val delay = when {
+            expected != null -> ((expected.epochSecond - scheduled.epochSecond) / 60).toInt()
+            else -> s.delay
+        }
+        return Departure(
+            line = line(),
+            destination = to ?: "",
+            scheduled = scheduled,
+            expected = expected ?: scheduled.plusSeconds(((s.delay ?: 0) * 60).toLong()),
+            delayMin = delay,
+            platform = s.prognosis?.platform ?: s.platform?.takeIf { it.isNotBlank() },
+            cancelled = cancelled == true,
+            tripId = trip?.id,
+            tripDate = trip?.date,
+            stationId = s.station?.id ?: stationId,
+            stationName = s.station?.name ?: stationName,
+        )
+    }
+
+    private fun StopDto.toTripStop(): TripStop {
+        val arrS = arrivalTimestamp?.let { Instant.ofEpochSecond(it) } ?: TimeUtils.parse(arrival)
+        val depS = departureTimestamp?.let { Instant.ofEpochSecond(it) } ?: TimeUtils.parse(departure)
+        var arrE = TimeUtils.parse(prognosis?.arrival)
+        var depE = TimeUtils.parse(prognosis?.departure)
+        // Si seul "delay" est fourni, on l'applique aux horaires théoriques.
+        if (arrE == null && depE == null && delay != null) {
+            arrE = arrS?.plusSeconds(delay * 60L)
+            depE = depS?.plusSeconds(delay * 60L)
+        }
+        val d = delay ?: depE?.let { e -> depS?.let { ((e.epochSecond - it.epochSecond) / 60).toInt() } }
+            ?: arrE?.let { e -> arrS?.let { ((e.epochSecond - it.epochSecond) / 60).toInt() } }
+        return TripStop(
+            stationId = station?.id,
+            name = station?.name ?: "?",
+            lat = station?.coordinate?.x,
+            lon = station?.coordinate?.y,
+            arrivalScheduled = arrS,
+            arrivalExpected = arrE,
+            departureScheduled = depS,
+            departureExpected = depE,
+            delayMin = d,
+            platform = prognosis?.platform ?: platform?.takeIf { it.isNotBlank() },
+        )
+    }
+
+    private fun ConnectionDto.toConnection(): Connection? {
+        val legs = sections.mapNotNull { sec ->
+            val j = sec.journey
+            if (j == null) {
+                val minutes = ((sec.walk?.duration ?: 0) + 59) / 60
+                // Une "marche" de 0 min entre deux quais n'apporte rien.
+                if (minutes <= 0) null else Leg.Walk(minutes, sec.arrival?.station?.name)
+            } else {
+                val dep = sec.departure ?: return@mapNotNull null
+                val arr = sec.arrival ?: return@mapNotNull null
+                val depS = dep.departureTimestamp?.let { Instant.ofEpochSecond(it) }
+                    ?: TimeUtils.parse(dep.departure) ?: return@mapNotNull null
+                val depE = TimeUtils.parse(dep.prognosis?.departure)
+                val arrS = arr.arrivalTimestamp?.let { Instant.ofEpochSecond(it) }
+                    ?: TimeUtils.parse(arr.arrival) ?: return@mapNotNull null
+                val arrE = TimeUtils.parse(arr.prognosis?.arrival)
+                val delay = depE?.let { ((it.epochSecond - depS.epochSecond) / 60).toInt() } ?: dep.delay
+                Leg.Ride(
+                    line = j.line(),
+                    destination = j.to ?: "",
+                    fromName = dep.station?.name ?: "",
+                    fromStationId = dep.station?.id,
+                    departure = depE ?: depS.plusSeconds((dep.delay ?: 0) * 60L),
+                    departureScheduled = depS,
+                    toName = arr.station?.name ?: "",
+                    arrival = arrE ?: arrS.plusSeconds((arr.delay ?: 0) * 60L),
+                    delayMin = delay,
+                    platform = dep.prognosis?.platform ?: dep.platform?.takeIf { it.isNotBlank() },
+                    tripId = j.trip?.id,
+                    tripDate = j.trip?.date,
+                    stopCount = (j.passList.size - 1).coerceAtLeast(1),
+                )
+            }
+        }
+        val fromS = from?.departureTimestamp?.let { Instant.ofEpochSecond(it) } ?: TimeUtils.parse(from?.departure)
+        val toS = to?.arrivalTimestamp?.let { Instant.ofEpochSecond(it) } ?: TimeUtils.parse(to?.arrival)
+        val depart = TimeUtils.parse(from?.prognosis?.departure) ?: fromS ?: return null
+        val arrive = TimeUtils.parse(to?.prognosis?.arrival) ?: toS ?: return null
+        return Connection(depart, arrive, legs)
+    }
+
+    companion object {
+        private val DATE: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
+        private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+        fun coord(lat: Double, lon: Double): String = "%.6f,%.6f".format(Locale.ROOT, lat, lon)
+    }
+}
