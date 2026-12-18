@@ -12,6 +12,7 @@ import ch.ultratpg.app.ui.TripDest
 import ch.ultratpg.app.ui.components.DepartureRow
 import ch.ultratpg.app.ui.nearby.NearbyStation
 import ch.ultratpg.app.ui.nearby.StationCard
+import ch.ultratpg.app.ui.nearby.LinesRow
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -299,7 +300,8 @@ fun MapScreen(
                             list == null -> Text("Chargement…", Modifier.padding(16.dp))
                             list.isEmpty() -> Text("Aucun arrêt TPG à moins de 1,5 km", Modifier.padding(16.dp))
                             else -> LazyColumn {
-                                items(list) { ns -> StationCard(ns, now, onOpenStation, onOpenTrip) }
+                                // Juste les lignes : les horaires sont dans l'itinéraire (Y aller) ou la fiche de l'arrêt.
+                                items(list) { ns -> StationCard(ns, now, onOpenStation, onOpenTrip, linesOnly = true) }
                             }
                         }
                     }
@@ -330,17 +332,12 @@ fun MapScreen(
                                 TextButton(onClick = { allQuays = !allQuays }) { Text(if (byQuay) "Tous les quais" else "Ce quai seulement") }
                             }
                         }
-                        val deps = selectedDeps?.let { all -> (if (byQuay) all.filter { it.platform in letters } else all).take(4) }
+                        val deps = selectedDeps?.let { all -> if (byQuay) all.filter { it.platform in letters } else all }
                         when {
                             deps == null -> Text("Chargement…", Modifier.padding(16.dp))
                             deps.isEmpty() -> Text(if (byQuay) "Aucun départ prévu depuis ce quai" else "Aucun départ prévu", Modifier.padding(16.dp))
-                            // Mêmes lignes de départ que l'accueil (heure, quai, retard, compte à rebours).
-                            else -> deps.forEachIndexed { i, d ->
-                                if (i > 0) HorizontalDivider(Modifier.padding(start = 70.dp))
-                                DepartureRow(d, now, onClick = d.tripId?.let { id ->
-                                    { onOpenTrip(TripDest(id, d.tripDate, d.line.label, d.destination, s.id)) }
-                                })
-                            }
+                            // Juste les lignes qui passent, sans horaires (pour éviter les confusions).
+                            else -> LinesRow(deps, Modifier.padding(16.dp, 8.dp))
                         }
                         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             // Y aller = l'itinéraire depuis ma position : quel bus prendre et où.

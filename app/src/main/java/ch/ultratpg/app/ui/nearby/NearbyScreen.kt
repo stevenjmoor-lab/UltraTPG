@@ -333,6 +333,8 @@ internal fun StationCard(
     now: java.time.Instant,
     onOpenStation: (String, String) -> Unit,
     onOpenTrip: (TripDest) -> Unit,
+    /** true (carte) : juste les lignes qui passent, sans horaires et sans clic. */
+    linesOnly: Boolean = false,
 ) {
     Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Row(
@@ -348,13 +350,31 @@ internal fun StationCard(
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Tous les départs")
         }
         if (ns.error) Text("Départs indisponibles", Modifier.padding(16.dp, 0.dp, 16.dp, 12.dp), color = MaterialTheme.colorScheme.error)
-        ns.departures.take(4).forEachIndexed { i, dep ->
+        if (linesOnly) {
+            if (!ns.error) LinesRow(ns.departures, Modifier.padding(16.dp, 0.dp, 16.dp, 12.dp))
+        } else ns.departures.take(4).forEachIndexed { i, dep ->
             if (i > 0) HorizontalDivider(Modifier.padding(start = 70.dp))
             DepartureRow(dep, now, onClick = dep.tripId?.let { id ->
                 { onOpenTrip(TripDest(id, dep.tripDate, dep.line.label, dep.destination, ns.station.id)) }
             })
         }
     }
+}
+
+/** Les lignes qui passent à l'arrêt, une pastille par ligne, sans horaires. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun LinesRow(departures: List<ch.ultratpg.app.data.Departure>, modifier: Modifier = Modifier) {
+    val lines = departures.map { it.line }.distinctBy { it.label }
+    if (lines.isEmpty()) {
+        Text("Aucun départ prévu", modifier, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    androidx.compose.foundation.layout.FlowRow(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) { lines.forEach { ch.ultratpg.app.ui.components.LineBadge(it) } }
 }
 
 /** « Autour de : Rue X » avec l'itinéraire jusque-là et le retour à ma position. */
