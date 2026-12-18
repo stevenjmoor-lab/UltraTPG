@@ -6,7 +6,14 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
+import android.os.Looper
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.tasks.await
@@ -38,10 +45,23 @@ object LocationHelper {
     private fun granted(ctx: Context, perm: String) =
         ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED
 
-    /** Une seule mesure de position (économe en batterie). null si indisponible. */
+    /** Dernière position connue de l'app, partagée entre les écrans (évite d'attendre le GPS). */
+    @Volatile private var last: Pair<Long, LatLon>? = null
+
+    fun remember(p: LatLon) { last = System.currentTimeMillis() to p }
+
+    /** Position mesurée il y a moins de [maxAgeMs], sinon null. */
+    fun recent(maxAgeMs: Long = 120_000): LatLon? =
+        last?.takeIf { System.currentTimeMillis() - it.first < maxAgeMs }?.second
+
+    /**
+     * Une seule mesure de position (économe en batterie). null si indisponible.
+     * Réutilise une position de moins de [maxAgeMs] si on en a une.
+     */
     @SuppressLint("MissingPermission")
-    suspend fun current(ctx: Context, timeoutMs: Long = 15_000): LatLon? {
+    suspend fun current(ctx: Context, timeoutMs: Long = 15_000, maxAgeMs: Long = 0): LatLon? {
         if (!hasLocation(ctx)) return null
+        if (maxAgeMs > 0) recent(maxAgeMs)?.let { return it }
         val client = LocationServices.getFusedLocationProviderClient(ctx)
         return try {
             val cts = CancellationTokenSource()
@@ -51,10 +71,32 @@ object LocationHelper {
                 cts.cancel()
                 client.lastLocation.await()
             }
-            loc?.let { LatLon(it.latitude, it.longitude) }
+            loc?.let { LatLon(it.latitude, it.longitude) }?.also(::remember)
         } catch (e: Exception) {
             null
         }
+    }
+
+    /** Position en continu (carte) tant que le flux est collecté. */
+    @SuppressLint("MissingPermission")
+    fun updates(ctx: Context, intervalMs: Long = 3_000): Flow<LatLon> = callbackFlow {
+        if (!hasLocation(ctx)) { close(); return@callbackFlow }
+        val client = LocationServices.getFusedLocationProviderClient(ctx)
+        recent()?.let { trySend(it) }
+        val cb = object : LocationCallback() {
+            override fun onLocationResult(r: LocationResult) {
+                r.lastLocation?.let { val p = LatLon(it.latitude, it.longitude); remember(p); trySend(p) }
+            }
+        }
+        val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, intervalMs)
+            .setMinUpdateIntervalMillis(1_000)
+            .build()
+        try {
+            client.requestLocationUpdates(req, cb, Looper.getMainLooper())
+        } catch (e: Exception) {
+            close(e)
+        }
+        awaitClose { client.removeLocationUpdates(cb) }
     }
 
     /** Distance en mètres (formule de haversine). */

@@ -232,4 +232,39 @@ class ScreenshotTest {
             File(outDir, "9-widget.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
+
+    /** « Rentrer » : les trajets doivent s'afficher dès la première ouverture. */
+    @Test fun goHomeShowsTripsDirectly() {
+        org.robolectric.Shadows.shadowOf(rule.activity.application).grantPermissions(
+            android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+        // Position que l'onglet Proches vient de mesurer (Plainpalais).
+        ch.ultratpg.app.location.LocationHelper.remember(ch.ultratpg.app.location.LatLon(46.1983, 6.1423))
+        show {
+            ch.ultratpg.app.ui.plan.PlanScreen(
+                ch.ultratpg.app.ui.PlanDest(fromHere = true, toName = "🏠 Maison", toLat = 46.2232, toLon = 6.1197),
+            ) {}
+        }
+        waitFor(30_000) { has("Départ dans") || has("Pars maintenant") }
+        save("10-rentrer")
+    }
+
+    @Test fun mapIcons() {
+        show { Text("") }
+        waitFor(1_000) { true }
+        val act = rule.activity
+        val icons = listOf(
+            ch.ultratpg.app.ui.components.MapIcons.stop(act, 0xFFFF5A1F.toInt()),
+            ch.ultratpg.app.ui.components.MapIcons.vehicle(act, 0xFFF5A300.toInt(), ch.ultratpg.app.data.Mode.TRAM),
+            ch.ultratpg.app.ui.components.MapIcons.vehicle(act, 0xFF006E3D.toInt(), ch.ultratpg.app.data.Mode.BUS),
+            ch.ultratpg.app.ui.components.MapIcons.me(act),
+        ).map { it.bitmap }
+        val w = icons.sumOf { it.width } + 40 * icons.size
+        val h = icons.maxOf { it.height }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out); c.drawColor(0xFFE8E4DC.toInt())
+        var x = 20f
+        icons.forEach { c.drawBitmap(it, x, 0f, null); x += it.width + 40 }
+        File(outDir, "icones-carte.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
 }

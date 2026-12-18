@@ -97,8 +97,15 @@ class PlanViewModel(app: Application) : AndroidViewModel(app) {
     fun setTime(time: Instant?, isArrival: Boolean) { _state.value = _state.value.copy(time = time, isArrival = isArrival); search() }
 
     fun useMyLocation(asFrom: Boolean) = viewModelScope.launch {
-        val here = LocationHelper.current(getApplication()) ?: run {
-            _state.value = _state.value.copy(error = "Position indisponible")
+        // Affiche tout de suite qu'on cherche la position (le GPS peut prendre quelques secondes).
+        val pending = Endpoint("Ma position (localisation…)", "")
+        _state.value = if (asFrom) _state.value.copy(from = pending, loading = true, error = null)
+        else _state.value.copy(to = pending, loading = true, error = null)
+        val here = LocationHelper.current(getApplication(), maxAgeMs = 120_000) ?: run {
+            _state.value = _state.value.copy(
+                loading = false,
+                error = "Position indisponible. Le GPS est-il activé ? Tu peux aussi choisir un arrêt.",
+            )
             return@launch
         }
         val e = Endpoint("Ma position", TransitRepository.coord(here.lat, here.lon))
@@ -107,8 +114,8 @@ class PlanViewModel(app: Application) : AndroidViewModel(app) {
 
     fun search(force: Boolean = false) {
         val s = _state.value
-        val from = s.from ?: return
-        val to = s.to ?: return
+        val from = s.from?.takeIf { it.query.isNotBlank() } ?: return
+        val to = s.to?.takeIf { it.query.isNotBlank() } ?: return
         _state.value = s.copy(loading = true, error = null)
         viewModelScope.launch {
             try {
@@ -193,13 +200,15 @@ fun PlanScreen(request: PlanDest, onOpenTrip: (TripDest) -> Unit) {
                 )
             }
             when {
+                state.loading -> CenteredLoading()
+                state.error != null -> MessageBox(state.error!!, actionLabel = "Réessayer", onAction = {
+                    if (state.from?.query.isNullOrBlank() && request.fromHere) vm.useMyLocation(true) else vm.search(true)
+                })
                 state.from == null || state.to == null -> MessageBox(
                     "Choisis un départ et une destination",
                     "Arrêt, adresse ou ta position actuelle",
                     icon = Icons.Filled.Place,
                 )
-                state.loading -> CenteredLoading()
-                state.error != null -> MessageBox(state.error!!, actionLabel = "Réessayer", onAction = { vm.search(true) })
                 state.results.isNullOrEmpty() -> MessageBox("Aucun itinéraire trouvé")
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     items(state.results!!) { c ->

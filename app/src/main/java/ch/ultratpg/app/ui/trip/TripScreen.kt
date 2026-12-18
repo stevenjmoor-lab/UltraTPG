@@ -61,6 +61,9 @@ import ch.ultratpg.app.ui.components.LineBadge
 import ch.ultratpg.app.ui.components.MapLibreView
 import ch.ultratpg.app.ui.components.MessageBox
 import ch.ultratpg.app.ui.components.dotIcon
+import ch.ultratpg.app.ui.components.MapIcons
+import ch.ultratpg.app.ui.components.placeMe
+import ch.ultratpg.app.ui.components.rememberLiveLocation
 import ch.ultratpg.app.ui.components.friendlyError
 import ch.ultratpg.app.ui.components.lineColor
 import ch.ultratpg.app.ui.components.rememberNow
@@ -280,6 +283,8 @@ private fun TripMap(trip: TripDetail, est: VehicleEstimate?, modifier: Modifier)
     val context = LocalContext.current
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var busMarker by remember { mutableStateOf<Marker?>(null) }
+    var meMarker by remember { mutableStateOf<Marker?>(null) }
+    val live by rememberLiveLocation()
     val color = lineColor(trip.line).toArgb()
     val primary = MaterialTheme.colorScheme.primary.toArgb()
     val points = remember(trip) { trip.stops.mapNotNull { s -> if (s.lat != null && s.lon != null) LatLng(s.lat, s.lon) else null } }
@@ -292,6 +297,7 @@ private fun TripMap(trip: TripDetail, est: VehicleEstimate?, modifier: Modifier)
         val m = map ?: return@LaunchedEffect
         m.clear()
         busMarker = null
+        meMarker = m.placeMe(context, null, live)
         if (points.size >= 2) {
             m.addPolyline(PolylineOptions().addAll(points).color(color).width(5f))
             val stopIcon = dotIcon(context, color, 12)
@@ -305,12 +311,20 @@ private fun TripMap(trip: TripDetail, est: VehicleEstimate?, modifier: Modifier)
     // Position estimée du véhicule (mise à jour toutes les 5 s)
     LaunchedEffect(map, est?.lat, est?.lon) {
         val m = map ?: return@LaunchedEffect
-        busMarker?.let { m.removeMarker(it) }
-        busMarker = null
-        if (est != null && est.lat != null && est.lon != null && est.state != VehicleEstimate.State.FINISHED) {
-            busMarker = m.addMarker(
-                MarkerOptions().position(LatLng(est.lat, est.lon)).title("Position estimée").icon(dotIcon(context, primary, 24))
+        val show = est != null && est.lat != null && est.lon != null && est.state != VehicleEstimate.State.FINISHED
+        val current = busMarker?.takeIf { m.markers.contains(it) }
+        when {
+            !show -> { current?.let { m.removeMarker(it) }; busMarker = null }
+            current != null -> { current.position = LatLng(est!!.lat!!, est.lon!!); m.updateMarker(current) }
+            else -> busMarker = m.addMarker(
+                MarkerOptions().position(LatLng(est!!.lat!!, est.lon!!)).title("Position estimée")
+                    .icon(MapIcons.vehicle(context, color, trip.line.mode))
             )
         }
+    }
+    // Ma position en direct
+    LaunchedEffect(map, live) {
+        val m = map ?: return@LaunchedEffect
+        meMarker = m.placeMe(context, meMarker, live)
     }
 }

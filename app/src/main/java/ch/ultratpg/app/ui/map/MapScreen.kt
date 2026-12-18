@@ -38,7 +38,9 @@ import ch.ultratpg.app.data.Station
 import ch.ultratpg.app.location.LocationHelper
 import ch.ultratpg.app.ui.components.LineBadge
 import ch.ultratpg.app.ui.components.MapLibreView
-import ch.ultratpg.app.ui.components.dotIcon
+import ch.ultratpg.app.ui.components.MapIcons
+import ch.ultratpg.app.ui.components.placeMe
+import ch.ultratpg.app.ui.components.rememberLiveLocation
 import ch.ultratpg.app.ui.components.rememberNow
 import ch.ultratpg.app.data.TimeUtils
 import kotlinx.coroutines.launch
@@ -66,11 +68,12 @@ fun MapScreen(onOpenStation: (String, String) -> Unit) {
     val primary = MaterialTheme.colorScheme.primary.toArgb()
     val now = rememberNow()
 
+    val live by rememberLiveLocation()
+
     fun centerOnMe(animate: Boolean) = scope.launch {
-        val me = LocationHelper.current(context) ?: return@launch
+        val me = live ?: LocationHelper.current(context, maxAgeMs = 60_000) ?: return@launch
         val m = map ?: return@launch
-        meMarker?.let { m.removeMarker(it) }
-        meMarker = m.addMarker(MarkerOptions().position(LatLng(me.lat, me.lon)).title("Moi").icon(dotIcon(context, 0xFF1E88E5.toInt(), 18)))
+        meMarker = m.placeMe(context, meMarker, me)
         val update = CameraUpdateFactory.newLatLngZoom(LatLng(me.lat, me.lon), 16.0)
         if (animate) m.animateCamera(update) else m.moveCamera(update)
     }
@@ -95,10 +98,16 @@ fun MapScreen(onOpenStation: (String, String) -> Unit) {
             if (LocationHelper.hasLocation(context)) centerOnMe(animate = false)
         }
 
-        // Ajoute les marqueurs des nouveaux arrêts
+        // Point GPS en direct
+        LaunchedEffect(map, live) {
+            val m = map ?: return@LaunchedEffect
+            meMarker = m.placeMe(context, meMarker, live)
+        }
+
+        // Ajoute les marqueurs des nouveaux arrêts (panneau avec un bus)
         LaunchedEffect(map, stations) {
             val m = map ?: return@LaunchedEffect
-            val icon = dotIcon(context, primary, 14)
+            val icon = MapIcons.stop(context, primary)
             val known = markerToStation.values.map { it.id }.toSet()
             stations.filter { it.id !in known && it.lat != null && it.lon != null }.forEach { s ->
                 val mk = m.addMarker(MarkerOptions().position(LatLng(s.lat!!, s.lon!!)).title(s.name).icon(icon))
