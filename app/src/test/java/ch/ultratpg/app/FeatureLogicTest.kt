@@ -50,3 +50,13 @@ class FeatureLogicTest {
         assertEquals(5, WidgetRenderer.rowsFor(400))
     }
 }
+
+class LineColorsTest {
+    @Test fun officialTpgColors() {
+        val c12 = ch.ultratpg.app.ui.components.lineColors(Line("12", Mode.TRAM))
+        assertEquals(0xFFF5A300, c12.bg); assertEquals(0xFF000000, c12.fg)   // tram 12 orange, texte noir
+        assertEquals(0xFF5A1E82, ch.ultratpg.app.ui.components.lineColors(Line("14", Mode.TRAM)).bg)
+        assertEquals(ch.ultratpg.app.ui.theme.LineColors.TPG_ORANGE, ch.ultratpg.app.ui.components.lineColors(Line("999", Mode.BUS)))
+        assertEquals(ch.ultratpg.app.ui.theme.LineColors.OTHER, ch.ultratpg.app.ui.components.lineColors(Line("L2", Mode.TRAIN)))
+    }
+}

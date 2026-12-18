@@ -54,20 +54,14 @@ import ch.ultratpg.app.ui.theme.OnTime
 import kotlinx.coroutines.delay
 import java.time.Instant
 
-/** Couleur du texte sur la pastille (certaines lignes TPG ont un fond clair). */
-fun lineTextColor(line: Line): Color = LineColors.of(line.label)?.let { Color(it.fg) } ?: Color.White
+/** Couleurs officielles TPG ; sinon orange TPG (bus/tram) ou gris (trains, autres réseaux). */
+fun lineColors(line: Line): LineColors.Colors =
+    LineColors.of(line.label) ?: if (line.mode == Mode.TRAIN) LineColors.OTHER else LineColors.TPG_ORANGE
 
-/** Couleur officielle TPG si connue, sinon une couleur stable dérivée du numéro. */
-fun lineColor(line: Line): Color {
-    LineColors.of(line.label)?.let { return Color(it.bg) }
-    val palette = listOf(
-        0xFFE53935, 0xFF8E24AA, 0xFF3949AB, 0xFF1E88E5, 0xFF00897B, 0xFF43A047,
-        0xFFF4511E, 0xFF6D4C41, 0xFFD81B60, 0xFF5E35B1, 0xFF00ACC1, 0xFF7CB342,
-        0xFFFB8C00, 0xFF546E7A, 0xFFC0CA33, 0xFF039BE5,
-    )
-    val idx = (line.label.hashCode() and 0x7FFFFFFF) % palette.size
-    return Color(palette[idx])
-}
+fun lineColor(line: Line): Color = Color(lineColors(line).bg)
+
+/** Couleur du texte sur la pastille (certaines lignes TPG ont un fond clair). */
+fun lineTextColor(line: Line): Color = Color(lineColors(line).fg)
 
 fun modeIcon(mode: Mode): ImageVector = when (mode) {
     Mode.TRAM -> Icons.Filled.Tram
