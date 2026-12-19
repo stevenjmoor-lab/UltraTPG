@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.HorizontalDivider
@@ -147,9 +148,9 @@ fun StationSearchDialog(
                     // Pas de clé : deux adresses peuvent avoir le même nom (sinon crash de la liste).
                     items(results) { s ->
                         PickRow(
-                            if (s.isAddress) Icons.Filled.Home else Icons.Filled.DirectionsBus,
+                            when { s.isPlace -> Icons.Filled.Place; s.isAddress -> Icons.Filled.Home; else -> Icons.Filled.DirectionsBus },
                             s.name,
-                            if (s.isAddress) "Adresse" else "Arrêt",
+                            when { s.isPlace -> "Lieu"; s.isAddress -> "Adresse"; else -> "Arrêt" },
                         ) { pick(s) }
                     }
                 }

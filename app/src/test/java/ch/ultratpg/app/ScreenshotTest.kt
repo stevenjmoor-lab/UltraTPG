@@ -361,6 +361,18 @@ class ScreenshotTest {
         org.junit.Assert.assertTrue(planned!!.contains("Rue de Lausanne 107"))
     }
 
+    @Test fun placeSearch() {
+        // « manor » doit trouver le magasin à Genève, pas Saint-Gall ou Ascona.
+        val r = runBlocking { repo.searchAnyLocation("manor") }
+        println("MANOR " + r.take(5).map { "${it.name} place=${it.isPlace}" })
+        org.junit.Assert.assertTrue(r.first().isPlace && r.any { it.isPlace && it.name == "Manor, Genève" })
+        var picked: String? = null
+        show { ch.ultratpg.app.ui.components.StationSearchDialog(title = "Où vas-tu ?", addresses = true, onDismiss = {}, onPick = { picked = it.name }) }
+        rule.onNode(hasSetTextAction()).performTextInput("manor")
+        waitFor(20_000) { has("Lieu") }
+        save("17-recherche-lieu")
+    }
+
     @Test fun journeyNotification() {
         val app = rule.activity.application
         org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)

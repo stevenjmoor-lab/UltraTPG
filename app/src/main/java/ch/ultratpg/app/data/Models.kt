@@ -10,6 +10,8 @@ data class Station(
     val distanceM: Int? = null,
     /** true = adresse ou lieu (pas d'id d'arrêt). */
     val isAddress: Boolean = false,
+    /** true = magasin, musée, école… (un « lieu » de l'API, traité comme une adresse). */
+    val isPlace: Boolean = false,
     /** Chaque quai physique (open data TPG). Vide = on n'a que le point central. */
     val quays: List<Quay> = emptyList(),
 ) {

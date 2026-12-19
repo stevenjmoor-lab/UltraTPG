@@ -59,16 +59,26 @@ class TransitRepository(
         }
 
     /**
-     * Adresses + arrêts, pour l'itinéraire et pour définir Maison / Travail.
-     * Deux recherches en parallèle (adresses et arrêts), fusionnées, Genève d'abord.
+     * Adresses + lieux (magasins, musées…) + arrêts, pour l'itinéraire et pour définir Maison / Travail.
+     * Recherches en parallèle, fusionnées, Genève d'abord. Pour les lieux on cherche aussi
+     * « … Genève », sinon « Manor » renvoie Saint-Gall, Thoune…
      */
     suspend fun searchAnyLocation(query: String): List<Station> =
         cached("a:${query.lowercase(Locale.ROOT)}", 10 * 60_000L, false) {
             coroutineScope {
                 val addr = async { runCatching { api.locationsByQuery(query, type = "address").stations }.getOrNull() }
                 val stop = async { runCatching { api.locationsByQuery(query, type = "station").stations }.getOrNull() }
+                val poiGe = async {
+                    if (normalize(query).contains("gen")) null
+                    else runCatching { api.locationsByQuery("$query Genève", type = "poi").stations }.getOrNull()
+                }
+                val poi = async { runCatching { api.locationsByQuery(query, type = "poi").stations }.getOrNull() }
                 val a = addr.await()
                 val st = stop.await()
+                val places = (poiGe.await().orEmpty() + poi.await().orEmpty())
+                    .mapNotNull { it.toPlace(isAddress = true)?.copy(isPlace = true) }
+                    .sortedByDescending { nearGeneva(it) }.distinctBy { it.name }
+                    .take(5) // sinon les lieux noient les arrêts et les adresses
                 if (a == null && st == null) {
                     // Les deux ont échoué : on relance une fois pour remonter la vraie erreur.
                     api.locationsByQuery(query, type = "address")
@@ -76,7 +86,8 @@ class TransitRepository(
                 val addresses = a.orEmpty().mapNotNull { it.toPlace(isAddress = true) }
                 val stations = st.orEmpty().mapNotNull { it.toPlace(isAddress = false) }
                 // Un numéro dans la recherche = on cherche plutôt une adresse.
-                val merged = if (query.any { it.isDigit() }) addresses + stations else stations + addresses
+                val merged = if (query.any { it.isDigit() }) addresses + places + stations
+                else places + stations + addresses
                 // Genève d'abord, puis les noms qui contiennent le plus de mots recherchés.
                 val words = normalize(query).split(' ').filter { it.length >= 2 }
                 merged.sortedWith(
@@ -96,7 +107,7 @@ class TransitRepository(
     }
 
     /** L'API renvoie parfois les noms en allemand ("Genf, Rue de Lausanne 107"). */
-    private fun frenchName(n: String) = n.replace(Regex("^Genf\\b"), "Genève")
+    private fun frenchName(n: String) = n.replace(Regex("\\bGenf\\b"), "Genève")
 
     private fun normalize(t: String): String =
         java.text.Normalizer.normalize(t.lowercase(Locale.ROOT), java.text.Normalizer.Form.NFD)
