@@ -48,6 +48,8 @@ fun NearbyMap(
     modifier: Modifier = Modifier,
     /** Adresse cherchée : épinglée et la carte se cadre sur elle plutôt que sur toi. */
     target: Station? = null,
+    /** Arrêts visibles dans la liste (id → lettres des quais des bus affichés) : mis en avant. */
+    highlight: Map<String, Set<String>> = emptyMap(),
 ) {
     val context = LocalContext.current
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -56,6 +58,8 @@ fun NearbyMap(
     val live by rememberLiveLocation()
     val primary = MaterialTheme.colorScheme.primary.toArgb()
     var framed by remember { mutableStateOf(false) }
+    /** Cadrage et épingle refaits seulement quand la liste d'arrêts ou l'adresse change (pas au défilement). */
+    var framedFor by remember { mutableStateOf<Any?>(null) }
     var pin by remember { mutableStateOf<Marker?>(null) }
     val targetPos = target?.let { t -> if (t.lat != null && t.lon != null) LatLon(t.lat, t.lon) else null }
     val start = targetPos ?: live ?: LocationHelper.recent() ?: LocationHelper.GENEVA
@@ -72,18 +76,27 @@ fun NearbyMap(
         ) { Icon(Icons.Filled.OpenInFull, "Grande carte") }
     }
 
-    // Arrêts proches (panneaux bus) ; la vue englobe ta position et les arrêts.
-    LaunchedEffect(map, stations) {
+    // Arrêts proches (panneaux bus). Ceux qu'on voit dans la liste sont plus gros et vifs,
+    // les autres plus petits et pâles ; les arrêts mis en avant sont dessinés par-dessus.
+    LaunchedEffect(map, stations, highlight) {
         val m = map ?: return@LaunchedEffect
         stopMarkers.keys.mapNotNull { id -> m.markers.firstOrNull { it.id == id } }.forEach { m.removeMarker(it) }
         stopMarkers.clear()
-        val icon = MapIcons.stop(context, primary)
-        stations.forEach { s ->
-            s.points.forEach { q ->
-                val mk = m.addMarker(MarkerOptions().position(LatLng(q.lat, q.lon)).title(s.name).icon(icon))
-                stopMarkers[mk.id] = s
-            }
+        val normal = MapIcons.stop(context, primary)
+        val strong = MapIcons.stop(context, primary, sizeDp = 32)
+        val faded = MapIcons.stop(context, fade(primary), sizeDp = 18)
+        val placed = stations.flatMap { s ->
+            val letters = highlight[s.id]
+            // Quais des bus affichés ; si on ne sait pas où ils sont, tout l'arrêt.
+            val lit = letters?.let { l -> s.points.filter { q -> q.letters.any { it in l } }.ifEmpty { s.points } }.orEmpty()
+            s.points.map { q -> Triple(s, q, if (highlight.isEmpty()) normal else if (q in lit) strong else faded) }
+        }.sortedBy { if (it.third === strong) 1 else 0 }
+        placed.forEach { (s, q, icon) ->
+            val mk = m.addMarker(MarkerOptions().position(LatLng(q.lat, q.lon)).title(s.name).icon(icon))
+            stopMarkers[mk.id] = s
         }
+        if (framedFor == (stations to target)) return@LaunchedEffect
+        framedFor = stations to target
         pin?.let { m.removeMarker(it) }
         pin = targetPos?.let { p -> m.addMarker(MarkerOptions().position(LatLng(p.lat, p.lon)).title(target!!.name).icon(MapIcons.pin(context))) }
         frame(m, targetPos ?: live, stations)
@@ -95,6 +108,12 @@ fun NearbyMap(
         meMarker = m.placeMe(context, meMarker, live)
         if (!framed && live != null && targetPos == null) frame(m, live, stations)
     }
+}
+
+/** Orange TPG pâli (mélangé au blanc) pour les arrêts hors de l'écran. */
+private fun fade(c: Int): Int {
+    fun mix(v: Int) = v + ((255 - v) * 0.55f).toInt()
+    return android.graphics.Color.rgb(mix(android.graphics.Color.red(c)), mix(android.graphics.Color.green(c)), mix(android.graphics.Color.blue(c)))
 }
 
 private fun frame(m: MapLibreMap, me: LatLon?, stations: List<Station>) {

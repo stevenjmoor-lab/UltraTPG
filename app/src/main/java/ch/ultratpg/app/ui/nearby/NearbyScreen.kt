@@ -202,6 +202,17 @@ fun NearbyScreen(
     val vm: NearbyViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val byLines by AppGraph.store.nearbyByLines.collectAsState(initial = false)
+    // Arrêts visibles dans la liste → mis en avant sur la mini-carte, avec les quais des bus affichés.
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val highlight by remember(state.stations, byLines) {
+        androidx.compose.runtime.derivedStateOf {
+            if (byLines) emptyMap() else {
+                val visible = listState.layoutInfo.visibleItemsInfo.mapNotNull { (it.key as? String)?.removePrefix("st-") }.toSet()
+                state.stations.filter { it.station.id in visible }
+                    .associate { ns -> ns.station.id to ns.departures.take(4).mapNotNull { it.platform }.toSet() }
+            }
+        }
+    }
     val places by AppGraph.store.places.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
     val lineGroups = remember(state.stations) { groupByLine(state.stations) }
@@ -288,7 +299,7 @@ fun NearbyScreen(
             // Petite carte : où sont les arrêts autour de toi.
             if ((state.hasPermission || state.target != null) && state.stations.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                NearbyMap(state.stations.map { it.station }, onOpenStation, onOpenMap, target = state.target)
+                NearbyMap(state.stations.map { it.station }, onOpenStation, onOpenMap, target = state.target, highlight = highlight)
                 Spacer(Modifier.height(4.dp))
             }
 
@@ -304,7 +315,7 @@ fun NearbyScreen(
                 )
                 state.loading -> CenteredLoading()
                 else -> PullToRefreshBox(state.refreshing, onRefresh = { vm.refresh() }, Modifier.fillMaxSize()) {
-                    LazyColumn(Modifier.fillMaxSize()) {
+                    LazyColumn(Modifier.fillMaxSize(), state = listState) {
                         state.error?.let { item { MessageBox(it, actionLabel = "Réessayer", onAction = { vm.refresh() }) } }
                         state.stations.mapNotNull { it.offlineSince }.minOrNull()?.let { item { OfflineBanner(it) } }
                         if (state.error == null && state.stations.isEmpty()) {
@@ -318,7 +329,7 @@ fun NearbyScreen(
                         if (byLines) {
                             items(lineGroups) { g -> LineCard(g, now, onOpenTrip, onOpenTimetable) }
                         } else {
-                            items(state.stations) { ns -> StationCard(ns, now, onOpenStation, onOpenTrip) }
+                            items(state.stations, key = { "st-" + it.station.id }) { ns -> StationCard(ns, now, onOpenStation, onOpenTrip) }
                         }
                     }
                 }
