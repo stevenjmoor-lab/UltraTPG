@@ -407,7 +407,7 @@ private fun LegDetail(leg: Leg, prev: Leg?, next: Leg?, onOpenTrip: (TripDest) -
                 if (prev is Leg.Ride && leg.platform != null && leg.platform != prev.platform) {
                     WalkButton("Aller au quai ${leg.platform}") { walkToQuay(leg) }
                 }
-                Text("${leg.stopCount} arrêt(s)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (leg.stopCount == 1) "1 arrêt" else "${leg.stopCount} arrêts", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("${TimeUtils.hhmm(leg.arrival)}  ${leg.toName}", fontWeight = FontWeight.Medium)
                 if (leg.tripId != null) Text("Suivre ce véhicule ›", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }

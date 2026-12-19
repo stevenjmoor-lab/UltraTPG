@@ -145,6 +145,14 @@ data class Connection(
  * devant le nom de l'arrêt. On garde « Chavannes-des-Bois, Chavannes-des-Bois » tel quel.
  */
 fun tidyStopName(name: String): String {
+    // L'API écrit parfois « Genève,Conservatoire populaire » sans espace.
+    val t = tidyCommune(name.replace(Regex(",(?=\\S)"), ", "))
+    // Dans Genève-ville, la commune n'apporte rien (« Genève, Plainpalais » → « Plainpalais »),
+    // comme sur les écrans TPG. Les autres communes restent : « Carouge GE, Marché ».
+    return if (t.startsWith("Genève, ")) t.removePrefix("Genève, ").replaceFirstChar { it.uppercase() } else t
+}
+
+private fun tidyCommune(name: String): String {
     val comma = name.indexOf(", ")
     if (comma <= 0) return name
     val city = name.substring(0, comma)

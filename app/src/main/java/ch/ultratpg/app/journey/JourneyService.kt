@@ -86,8 +86,8 @@ class JourneyService : Service() {
                     val delay = st.delayMin?.takeIf { it > 0 }?.let { " (+$it')" } ?: ""
                     val at = ride.fromName?.substringAfter(", ") ?: ""
                     val quay = st.platform?.let { " · quai $it" } ?: ""
-                    val title = if (st.atStopNow) "🚌 Ton ${ride.line} est là !" else
-                        "🚌 ${ride.line} → ${ride.destination.substringAfter(", ")} · ${st.departure?.let { TimeUtils.hhmm(it) } ?: ""}$delay"
+                    val title = if (st.atStopNow) "Ton ${ride.line} arrive" else
+                        "${ride.line} → ${ride.destination.substringAfter(", ")} · ${st.departure?.let { TimeUtils.hhmm(it) } ?: ""}$delay"
                     show(ride, title, "Monte à $at$quay · descends à ${ride.toName.substringAfter(", ")}", st.departure)
                 }
                 is RideStatus.OnBoard -> {
@@ -140,7 +140,7 @@ class JourneyService : Service() {
         val stop = ride.toName.substringAfter(", ")
         val n = NotificationCompat.Builder(this, CHANNEL_ALERT)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("🔔 Prochain arrêt : $stop")
+            .setContentTitle("Prochain arrêt : $stop")
             .setContentText(next?.let { "Descends ici, puis prends le ${it.line}" + (it.platform?.let { p -> " au quai $p" } ?: "") } ?: "Prépare-toi à descendre")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -156,7 +156,7 @@ class JourneyService : Service() {
         if (!LocationHelper.hasNotifications(this)) return
         val n = NotificationCompat.Builder(this, CHANNEL_LIVE)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Arrivé à ${ride.toName.substringAfter(", ")} 👋")
+            .setContentTitle("Arrivé à ${ride.toName.substringAfter(", ")}")
             .setContentText("Bonne journée !")
             .setSilent(true)
             .setTimeoutAfter(60_000)

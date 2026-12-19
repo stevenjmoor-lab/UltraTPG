@@ -21,6 +21,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.DirectionsBoat
+import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.Train
+import androidx.compose.material.icons.filled.Tram
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.MyLocation
@@ -159,7 +163,7 @@ fun TripScreen(dest: TripDest, onBack: () -> Unit, onOpenStation: (String, Strin
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
                 actions = {
-                    // 🔔 Alerte de descente : choisir son arrêt, ou arrêter le suivi.
+                    // Alerte de descente : choisir son arrêt, ou arrêter le suivi.
                     IconButton(onClick = { if (following) ch.ultratpg.app.journey.JourneyService.stop(context) else choosingStop = true }, enabled = trip != null) {
                         Icon(
                             if (following) Icons.Filled.NotificationsActive else Icons.Filled.NotificationsNone,
@@ -281,7 +285,7 @@ private fun Timeline(
                 color = color,
                 now = now,
                 onClick = stop.stationId?.let { id -> { onOpenStation(id, stop.name) } },
-                vehicleEmoji = when (trip.line.mode) { Mode.TRAM -> "🚋"; Mode.TRAIN -> "🚆"; Mode.BOAT -> "⛴️"; else -> "🚌" },
+                vehicleIcon = when (trip.line.mode) { Mode.TRAM -> Icons.Filled.Tram; Mode.TRAIN -> Icons.Filled.Train; Mode.BOAT -> Icons.Filled.DirectionsBoat; else -> Icons.Filled.DirectionsBus },
             )
         }
     }
@@ -301,7 +305,7 @@ private fun StopRow(
     color: Color,
     now: Instant,
     onClick: (() -> Unit)?,
-    vehicleEmoji: String = "🚌",
+    vehicleIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Filled.DirectionsBus,
 ) {
     val faded = if (passed) 0.45f else 1f
     Row(
@@ -340,7 +344,12 @@ private fun StopRow(
                     androidx.compose.animation.core.tween(1_000, easing = androidx.compose.animation.core.LinearEasing),
                     label = "bus",
                 )
-                Text(vehicleEmoji, Modifier.offset(y = 56.dp * off))
+                Box(
+                    Modifier.offset(y = 56.dp * off).size(26.dp)
+                        .background(Color.White, CircleShape).padding(2.dp)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(vehicleIcon, null, Modifier.size(16.dp), tint = Color.White) }
             }
         }
         Column(Modifier.weight(1f)) {
@@ -354,7 +363,7 @@ private fun StopRow(
                 val t = time
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     DelayLabel(stop.delayMin)
-                    if (t != null && t.isAfter(now)) {
+                    if (t != null && TimeUtils.minutesUntil(t, now) > 0) {
                         Text("dans ${TimeUtils.countdown(t, now)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }

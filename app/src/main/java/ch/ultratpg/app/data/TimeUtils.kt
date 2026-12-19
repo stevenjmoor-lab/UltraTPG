@@ -31,11 +31,11 @@ object TimeUtils {
     fun minutesUntil(instant: Instant, now: Instant = Instant.now()): Long =
         Math.floorDiv(Duration.between(now, instant).seconds + 30, 60)
 
-    /** "maint.", "3'", "12'" puis l'heure au-delà d'une heure. */
+    /** "0'" (affiché comme une icône de bus), "3'", "12'" puis l'heure au-delà d'une heure. */
     fun countdown(instant: Instant, now: Instant = Instant.now()): String {
         val min = minutesUntil(instant, now)
         return when {
-            min <= 0 -> "maint."
+            min <= 0 -> "0'"
             min < 60 -> "$min'"
             else -> hhmm(instant)
         }

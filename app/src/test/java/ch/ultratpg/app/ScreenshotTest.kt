@@ -185,7 +185,7 @@ class ScreenshotTest {
         show { StationSearchDialog(title = "Adresse ou lieu", addresses = true, onDismiss = {}, onPick = { picked = it.name }) }
         waitFor(5_000) { has("Adresse ou lieu") }
         rule.onNode(hasSetTextAction()).performTextInput("plainpalais")
-        waitFor(20_000) { has("Genève, Plainpalais") && has("Adresse") }
+        waitFor(20_000) { has("Plainpalais") && has("Arrêt") && has("Adresse") }
         save("6-recherche-adresse")
         rule.onAllNodes(hasText("Rond-Point de Plainpalais", substring = true)).onFirst().performClick()
         waitFor(2_000) { picked != null }

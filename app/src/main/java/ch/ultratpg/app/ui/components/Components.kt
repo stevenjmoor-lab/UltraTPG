@@ -160,12 +160,8 @@ fun DepartureRow(dep: Departure, now: Instant, onClick: (() -> Unit)?, showStati
                     LiveDot()
                     Spacer(Modifier.width(4.dp))
                 }
-                Text(
-                    if (dep.cancelled) "—" else TimeUtils.countdown(dep.expected, now),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = if (dep.cancelled) Cancelled else MaterialTheme.colorScheme.onSurface,
-                )
+                if (dep.cancelled) Text("—", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Cancelled)
+                else Countdown(dep.expected, now)
             }
         }
     }
@@ -205,6 +201,16 @@ fun MessageBox(
             Spacer(Modifier.height(16.dp))
             Button(onClick = onAction) { Text(actionLabel) }
         }
+    }
+}
+
+/** Minutes avant le départ ; une icône de bus quand il part maintenant (comme les écrans TPG). */
+@Composable
+fun Countdown(instant: java.time.Instant, now: java.time.Instant) {
+    if (TimeUtils.minutesUntil(instant, now) <= 0) {
+        Icon(Icons.Filled.DirectionsBus, "Maintenant", Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+    } else {
+        Text(TimeUtils.countdown(instant, now), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     }
 }
 

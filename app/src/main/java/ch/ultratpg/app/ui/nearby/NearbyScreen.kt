@@ -451,11 +451,7 @@ internal fun LineCard(
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (first.hasRealtime) LiveDot()
-                        Text(
-                            TimeUtils.countdown(first.expected, now),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        ch.ultratpg.app.ui.components.Countdown(first.expected, now)
                         dir.departures.drop(1).forEach {
                             Text(TimeUtils.countdown(it.expected, now), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }

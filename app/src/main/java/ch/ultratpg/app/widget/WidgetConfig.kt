@@ -27,6 +27,10 @@ data class WidgetConfig(
 
         fun load(ctx: Context, id: Int): WidgetConfig? =
             prefs(ctx).getString(k(id), null)?.let { runCatching { json.decodeFromString<WidgetConfig>(it) }.getOrNull() }
+                // Anciens réglages : « 10|Genève, Rive » → « 10|Rive » (noms raccourcis depuis la 0.8.0).
+                ?.let { c -> c.copy(directions = c.directions.map { d ->
+                    d.substringBefore('|') + "|" + ch.ultratpg.app.data.tidyStopName(d.substringAfter('|'))
+                }) }
 
         fun save(ctx: Context, id: Int, c: WidgetConfig) {
             prefs(ctx).edit().putString(k(id), json.encodeToString(c)).apply()

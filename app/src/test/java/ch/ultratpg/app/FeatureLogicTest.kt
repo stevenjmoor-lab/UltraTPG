@@ -139,13 +139,16 @@ class DynamicWidgetTest {
 
     @Test fun stopNamesWithoutRepeatedCity() {
         val t: (String) -> String = { ch.ultratpg.app.data.tidyStopName(it) }
-        org.junit.Assert.assertEquals("Genève, Champel-Gare/Hôpital", t("Genève, Genève-Champel-Gare/Hôpital"))
+        org.junit.Assert.assertEquals("Champel-Gare/Hôpital", t("Genève, Genève-Champel-Gare/Hôpital"))
         org.junit.Assert.assertEquals("Bernex, P+R", t("Bernex, Bernex-P+R"))
         org.junit.Assert.assertEquals("Carouge, Marché", t("Carouge, Carouge-Marché"))
-        org.junit.Assert.assertEquals("Genève, Plainpalais", t("Genève, Plainpalais"))
+        org.junit.Assert.assertEquals("Plainpalais", t("Genève, Plainpalais"))
+        org.junit.Assert.assertEquals("Genève", t("Genève"))
+        org.junit.Assert.assertEquals("Conservatoire populaire", t("Genève,Conservatoire populaire"))
+        org.junit.Assert.assertEquals("Carouge GE, Marché", t("Carouge GE, Marché"))
         org.junit.Assert.assertEquals("Chavannes-des-Bois, Chavannes-des-Bois", t("Chavannes-des-Bois, Chavannes-des-Bois"))
-        // Une commune dont le nom commence pareil, sans être répétée : on ne touche à rien.
-        org.junit.Assert.assertEquals("Genève, Genèvrier", t("Genève, Genèvrier"))
+        // Le nom commence comme la commune sans la répéter : seul « Genève, » tombe.
+        org.junit.Assert.assertEquals("Genèvrier", t("Genève, Genèvrier"))
         org.junit.Assert.assertEquals("Cornavin", t("Cornavin"))
     }
 

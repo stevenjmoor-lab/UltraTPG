@@ -215,7 +215,7 @@ class TransitRepository(
             val j = api.trip(tripId, date).trips.firstOrNull() ?: return@cached NoTrip
             TripDetail(
                 line = j.line(),
-                destination = j.to ?: "",
+                destination = tidyStopName(j.to ?: ""),
                 stops = j.passList.map { it.toTripStop() },
                 cancelled = j.cancelled == true,
             )
@@ -272,7 +272,7 @@ class TransitRepository(
         }
         return Departure(
             line = line(),
-            destination = to ?: "",
+            destination = tidyStopName(to ?: ""),
             scheduled = scheduled,
             expected = expected ?: scheduled.plusSeconds(((s.delay ?: 0) * 60).toLong()),
             delayMin = delay,
@@ -335,7 +335,7 @@ class TransitRepository(
                 val delay = depE?.let { ((it.epochSecond - depS.epochSecond) / 60).toInt() } ?: dep.delay
                 Leg.Ride(
                     line = j.line(),
-                    destination = j.to ?: "",
+                    destination = tidyStopName(j.to ?: ""),
                     fromName = tidyStopName(dep.station?.name ?: ""),
                     fromStationId = dep.station?.id,
                     departure = depE ?: depS.plusSeconds((dep.delay ?: 0) * 60L),

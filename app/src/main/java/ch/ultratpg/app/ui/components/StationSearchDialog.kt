@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.MyLocation
@@ -68,6 +69,7 @@ fun StationSearchDialog(
     var results by remember { mutableStateOf<List<Station>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var searched by remember { mutableStateOf("") }
     val favorites by AppGraph.store.favorites.collectAsState(initial = emptyList())
     val recents by AppGraph.store.recentSearches.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
@@ -93,6 +95,7 @@ fun StationSearchDialog(
         } catch (e: Exception) {
             error = friendlyError(e)
         }
+        searched = query.trim()
         loading = false
     }
 
@@ -144,7 +147,10 @@ fun StationSearchDialog(
                             }
                         }
                     }
-                    error?.let { item { MessageBox(it) } }
+                    error?.let { item { MessageBox(it, "Vérifie ta connexion et réessaie") } }
+                    if (error == null && !loading && results.isEmpty() && searched.length >= 2 && searched == query.trim()) {
+                        item { MessageBox("Aucun résultat pour « $searched »", "Essaie un nom d'arrêt, une rue ou un lieu", Icons.Filled.SearchOff) }
+                    }
                     // Pas de clé : deux adresses peuvent avoir le même nom (sinon crash de la liste).
                     items(results) { s ->
                         PickRow(

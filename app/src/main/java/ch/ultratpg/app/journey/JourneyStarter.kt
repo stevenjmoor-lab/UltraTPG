@@ -39,7 +39,7 @@ fun rememberJourneyStarter(): (Journey) -> Unit {
 private fun started(ctx: android.content.Context, notifications: Boolean) {
     Toast.makeText(
         ctx,
-        if (notifications) "Trajet suivi : regarde tes notifications 🔔" else "Active les notifications de Gebus pour l'alerte de descente",
+        if (notifications) "Trajet suivi : regarde tes notifications" else "Active les notifications de Gebus pour l'alerte de descente",
         Toast.LENGTH_LONG,
     ).show()
 }

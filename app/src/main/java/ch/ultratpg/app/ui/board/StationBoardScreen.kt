@@ -221,7 +221,7 @@ fun StationBoardScreen(
                     else -> LazyColumn(Modifier.fillMaxSize()) {
                         state.offlineSince?.let { item { OfflineBanner(it) } }
                         state.error?.let { err ->
-                            item { Text("⚠ $err — données peut-être pas à jour", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
+                            item { Text("$err · données peut-être pas à jour", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
                         }
                         items(shown) { dep ->
                             DepartureRow(dep, now, onClick = dep.tripId?.let { id ->
