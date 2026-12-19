@@ -17,9 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.text.style.TextOverflow
@@ -201,12 +198,11 @@ fun NearbyScreen(
 ) {
     val vm: NearbyViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
-    val byLines by AppGraph.store.nearbyByLines.collectAsState(initial = false)
     // Arrêts visibles dans la liste → mis en avant sur la mini-carte, avec les quais des bus affichés.
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val highlight by remember(state.stations, byLines) {
+    val highlight by remember(state.stations) {
         androidx.compose.runtime.derivedStateOf {
-            if (byLines) emptyMap() else {
+            run {
                 val visible = listState.layoutInfo.visibleItemsInfo.mapNotNull { (it.key as? String)?.removePrefix("st-") }.toSet()
                 state.stations.filter { it.station.id in visible }
                     .associate { ns -> ns.station.id to ns.departures.take(4).mapNotNull { it.platform }.toSet() }
@@ -215,7 +211,6 @@ fun NearbyScreen(
     }
     val places by AppGraph.store.places.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
-    val lineGroups = remember(state.stations) { groupByLine(state.stations) }
     val now = rememberNow()
     var searching by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -262,26 +257,12 @@ fun NearbyScreen(
 
             state.target?.let { t -> TargetBar(t, onPlan = { onPlanTo(t) }, onClear = { vm.clearTarget() }) }
 
-            // Raccourcis : « Rentrer à la maison » en un tap, et la bascule Arrêts / Lignes.
+            // Raccourcis vers les lieux enregistrés (« Rentrer », Travail…).
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SingleChoiceSegmentedButtonRow {
-                    SegmentedButton(
-                        selected = !byLines,
-                        onClick = { scope.launch { AppGraph.store.setNearbyByLines(false) } },
-                        shape = SegmentedButtonDefaults.itemShape(0, 2),
-                        icon = {},
-                    ) { Text("Arrêts") }
-                    SegmentedButton(
-                        selected = byLines,
-                        onClick = { scope.launch { AppGraph.store.setNearbyByLines(true) } },
-                        shape = SegmentedButtonDefaults.itemShape(1, 2),
-                        icon = {},
-                    ) { Text("Lignes") }
-                }
                 places?.let { list ->
                     if (list.isEmpty()) {
                         AssistChip(onClick = onOpenPlaces, label = { Text("🏠  Définir Maison") })
@@ -326,11 +307,7 @@ fun NearbyScreen(
                                 )
                             }
                         }
-                        if (byLines) {
-                            items(lineGroups) { g -> LineCard(g, now, onOpenTrip, onOpenTimetable) }
-                        } else {
-                            items(state.stations, key = { "st-" + it.station.id }) { ns -> StationCard(ns, now, onOpenStation, onOpenTrip) }
-                        }
+                        items(state.stations, key = { "st-" + it.station.id }) { ns -> StationCard(ns, now, onOpenStation, onOpenTrip) }
                     }
                 }
             }
