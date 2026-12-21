@@ -176,4 +176,27 @@ class DynamicWidgetTest {
         val near = ch.ultratpg.app.journey.JourneyLogic.status(stops, 1, 4, t0.plusSeconds(200), ch.ultratpg.app.location.LatLon(46.208, 6.14))
         org.junit.Assert.assertTrue((near as ch.ultratpg.app.journey.RideStatus.OnBoard).alert)
     }
+
+    @Test fun startOnlyNearTheStopOrTheBus() {
+        val L = ch.ultratpg.app.journey.JourneyLogic
+        val now = java.time.Instant.parse("2026-12-21T08:00:00Z")
+        val stop = ch.ultratpg.app.location.LatLon(46.2100, 6.1400)
+        val near = ch.ultratpg.app.location.LatLon(46.2130, 6.1400)   // ~330 m
+        val far = ch.ultratpg.app.location.LatLon(46.2500, 6.1400)    // ~4.4 km
+        // Bus déjà parti : bloqué, même sans GPS.
+        org.junit.Assert.assertNotNull(L.startProblem(now.minusSeconds(180), "Lyon", now, null, stop))
+        // Près de l'arrêt, bus dans 8 min : OK.
+        org.junit.Assert.assertNull(L.startProblem(now.plusSeconds(480), "Lyon", now, near, stop))
+        // À l'autre bout de la carte : bloqué.
+        org.junit.Assert.assertTrue(L.startProblem(now.plusSeconds(480), "Lyon", now, far, stop)!!.contains("trop loin"))
+        // Déjà dans le bus (le bus est à côté de moi) : OK.
+        org.junit.Assert.assertNull(L.startProblem(null, null, now, far, null, bus = far))
+        // 330 m (~4 min) avec le bus dans 2 min : ça passe en pressant le pas. 890 m en 1 min : non.
+        val k = ch.ultratpg.app.location.LatLon(46.2130, 6.1400)
+        org.junit.Assert.assertNull(L.startProblem(now.plusSeconds(120), "Lyon", now, k, stop))
+        val k2 = ch.ultratpg.app.location.LatLon(46.2180, 6.1400)   // ~890 m, ~11 min
+        org.junit.Assert.assertNotNull(L.startProblem(now.plusSeconds(60), "Lyon", now, k2, stop))
+        // Pas de GPS : on ne bloque pas un bus à venir.
+        org.junit.Assert.assertNull(L.startProblem(now.plusSeconds(600), "Lyon", now, null, stop))
+    }
 }

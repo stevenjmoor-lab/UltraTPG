@@ -88,6 +88,39 @@ object JourneyLogic {
     /** Distance à l'arrêt de descente sous laquelle on prévient, même si l'horaire dit autre chose. */
     const val ALERT_DISTANCE_M = 350.0
 
+    /** Rayon autour de l'arrêt de départ (ou du bus) dans lequel on peut démarrer le suivi. */
+    const val START_RADIUS_M = 1_000.0
+    private const val WALK_M_PER_MIN = 80.0
+
+    /**
+     * Peut-on démarrer le suivi ? null = oui, sinon la raison à afficher.
+     * - le bus est déjà parti de l'arrêt de départ → non ;
+     * - il faut être dans le coin de l'arrêt de départ, ou près du bus (déjà dedans) ;
+     * - et avoir le temps d'aller à pied jusqu'à l'arrêt.
+     * Sans GPS on ne bloque que le bus déjà parti.
+     */
+    fun startProblem(
+        departure: Instant?, stopName: String?, now: Instant,
+        me: LatLon?, stop: LatLon?, bus: LatLon? = null,
+    ): String? {
+        if (departure != null && departure.isBefore(now.minusSeconds(60))) {
+            return "Ce bus est déjà parti" + (stopName?.let { " de $it" } ?: "")
+        }
+        if (me == null || (stop == null && bus == null)) return null
+        val toStop = stop?.let { LocationHelper.distanceM(me, it) }
+        val toBus = bus?.let { LocationHelper.distanceM(me, it) }
+        if (toBus != null && toBus <= START_RADIUS_M) return null
+        if (toStop == null || toStop > START_RADIUS_M) {
+            return if (stop != null) "Tu es trop loin de l'arrêt de départ" + (stopName?.let { " ($it)" } ?: "")
+            else "Tu es trop loin du bus"
+        }
+        if (departure != null) {
+            val left = (departure.epochSecond - now.epochSecond) / 60.0
+            if (toStop / WALK_M_PER_MIN > left + 3) return "Tu n'auras pas le temps d'arriver à l'arrêt avant le bus"
+        }
+        return null
+    }
+
     fun indexOf(stops: List<TripStop>, id: String?, name: String?): Int? {
         if (id != null) stops.indexOfFirst { it.stationId == id }.takeIf { it >= 0 }?.let { return it }
         if (name != null) {

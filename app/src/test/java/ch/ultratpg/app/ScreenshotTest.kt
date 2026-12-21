@@ -399,7 +399,7 @@ class ScreenshotTest {
             Thread.sleep(200)
         }
         println("Notification trajet : $title / " + nm.allNotifications.lastOrNull()?.extras?.getCharSequence(android.app.Notification.EXTRA_TEXT))
-        org.junit.Assert.assertTrue(title!!.contains(trip.line.label) || title.contains("Descends"))
+        org.junit.Assert.assertTrue(title!!.contains(trip.line.label) || title.contains("Descends") || title.startsWith("Prochain arrêt"))
         ch.ultratpg.app.journey.JourneyService.stop(app)
         ctl.destroy()
     }

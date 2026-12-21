@@ -330,6 +330,16 @@ private fun JourneyButton(c: Connection) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val start = ch.ultratpg.app.journey.rememberJourneyStarter()
     val running = active?.rides?.firstOrNull()?.tripId == journey.rides.first().tripId
+    val ride = c.firstRide
+    val me by ch.ultratpg.app.ui.components.rememberLiveLocation(enabled = !running)
+    val stop by androidx.compose.runtime.produceState<ch.ultratpg.app.location.LatLon?>(null, ride?.fromStationId) {
+        value = ride?.fromStationId?.let { AppGraph.stops.byId(it) }
+            ?.let { s -> if (s.lat != null && s.lon != null) ch.ultratpg.app.location.LatLon(s.lat, s.lon) else null }
+    }
+    val now = rememberNow(5_000)
+    val problem = ride?.let {
+        ch.ultratpg.app.journey.JourneyLogic.startProblem(it.departure, it.fromName, now, me, stop)
+    }
     if (running) {
         androidx.compose.material3.OutlinedButton(onClick = { ch.ultratpg.app.journey.JourneyService.stop(context) }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Filled.NotificationsOff, null, Modifier.size(18.dp))
@@ -337,10 +347,17 @@ private fun JourneyButton(c: Connection) {
             Text("Arrêter le suivi")
         }
     } else {
-        androidx.compose.material3.Button(onClick = { start(journey) }, modifier = Modifier.fillMaxWidth()) {
+        androidx.compose.material3.Button(onClick = { start(journey) }, modifier = Modifier.fillMaxWidth(), enabled = problem == null) {
             Icon(Icons.Filled.NotificationsActive, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("Démarrer ce trajet")
+        }
+        if (problem != null) {
+            Text(
+                problem, Modifier.fillMaxWidth().padding(top = 4.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
         }
     }
 }

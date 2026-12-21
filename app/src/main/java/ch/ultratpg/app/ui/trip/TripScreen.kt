@@ -132,6 +132,25 @@ fun TripScreen(dest: TripDest, onBack: () -> Unit, onOpenStation: (String, Strin
     val following = active?.rides?.any { it.tripId == dest.tripId } == true
     val startJourney = ch.ultratpg.app.journey.rememberJourneyStarter()
     var choosingStop by remember { mutableStateOf(false) }
+    val me by ch.ultratpg.app.ui.components.rememberLiveLocation(enabled = !following)
+    /** Avant d'ouvrir « Où descends-tu ? » : assez près de l'arrêt de départ ou du bus ? */
+    fun startProblem(): String? {
+        val t = trip ?: return null
+        val busAt = when (estimate?.state) {
+            VehicleEstimate.State.RUNNING -> estimate.lastStopIndex
+            VehicleEstimate.State.FINISHED -> t.stops.lastIndex
+            else -> -1
+        }
+        val board = t.stops.indexOfFirst { it.stationId != null && it.stationId == dest.highlightStationId }
+            .takeIf { it > busAt }?.let { t.stops[it] }
+        val busPos = estimate?.let { e -> if (e.lat != null && e.lon != null) ch.ultratpg.app.location.LatLon(e.lat, e.lon) else null }
+        if (estimate?.state == VehicleEstimate.State.FINISHED) return "Cette course est terminée"
+        return ch.ultratpg.app.journey.JourneyLogic.startProblem(
+            departure = board?.departure, stopName = board?.name, now = now, me = me,
+            stop = board?.let { b -> if (b.lat != null && b.lon != null) ch.ultratpg.app.location.LatLon(b.lat, b.lon) else null },
+            bus = busPos,
+        )
+    }
 
     if (choosingStop && trip != null) {
         AlightDialog(trip, estimate, dest.highlightStationId, onDismiss = { choosingStop = false }) { board, alight ->
@@ -164,7 +183,11 @@ fun TripScreen(dest: TripDest, onBack: () -> Unit, onOpenStation: (String, Strin
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
                 actions = {
                     // Alerte de descente : choisir son arrêt, ou arrêter le suivi.
-                    IconButton(onClick = { if (following) ch.ultratpg.app.journey.JourneyService.stop(context) else choosingStop = true }, enabled = trip != null) {
+                    IconButton(onClick = {
+                        if (following) ch.ultratpg.app.journey.JourneyService.stop(context)
+                        else startProblem()?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() }
+                            ?: run { choosingStop = true }
+                    }, enabled = trip != null) {
                         Icon(
                             if (following) Icons.Filled.NotificationsActive else Icons.Filled.NotificationsNone,
                             if (following) "Arrêter l'alerte" else "Me prévenir avant mon arrêt",
